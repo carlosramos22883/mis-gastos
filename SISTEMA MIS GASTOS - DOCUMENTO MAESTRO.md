@@ -503,6 +503,8 @@ Registro de cada corte: fecha, efectivo, monto de cada cuenta, disponible de cad
 | Cuentas bancarias y billeteras, transferencias, pagar compromisos desde cuenta | ✅ |
 | Hogar: miembros, invitaciones, quién lo hizo, titulares | ✅ |
 | Contactos (foto privada, "¿con quién?") y "Nos deben"; "me lo debe" sobre un gasto ya registrado | ✅ (me lo debe: 04/11/2026) |
+| Compras en cuotas (plan del banco: cuotas ya pagadas antes de registrarla, plazo y monto original; total, pagado, lo que debo, cada cuota con su corte y fecha de pago) y deudas en cuotas (una deuda ligada a una compra en cuotas vence cuota por cuota; un pago cubre primero lo vencido y lo que sobra se adelanta a las últimas cuotas o va a las próximas). Pagar otra vez un estado de cuenta ya pagado (el pago repetido queda como saldo a favor) | ✅ (26/11/2026: web, API, Android e iOS) |
+| Pagos de un contacto repartidos a mano (un solo ingreso: cuánto va a cada deuda y, en las de cuotas, cuántas cuotas, próximas o últimas) y lo que sobra: regalo (se queda en el ingreso) o saldo a su favor (se aplica solo a su próxima deuda) | ✅ (26/11/2026: web, API, Android e iOS) |
 | Préstamos: pagos con desglose, proyecciones y simulador | ✅ |
 | Ingresos con desglose (sueldos, servicios profesionales) | ✅ |
 | Dashboard (inicio) e intereses de tarjeta | ✅ (15/11/2026: el tope cuadra con los presupuestos —tope − gastado − por pagar = sin asignar + lo que queda en los presupuestos − lo fuera de presupuesto—; categorías sin presupuesto en rojo con sus gastos y lo por pagar; avisos al entrar; préstamos del ciclo —cuota, si ya se pagó y lo pagado de más; la parte de planilla va dentro del pago—; avances y pagos entre tarjetas con el total sacado, solo si hubo; el cuadro de tarjetas al final. Web, API, Android e iOS) |
@@ -510,6 +512,7 @@ Registro de cada corte: fecha, efectivo, monto de cada cuenta, disponible de cad
 | Eventos: dividir la cuenta (consumos, propina, festejados), cobrar o marcar quién pagó, imagen para compartir | ✅ (30/10/2026) |
 | Reportes | ✅ |
 | Despensa: productos (foto, marca, presentación, código de barras, categoría, importancia, duración, cantidad ideal y aviso) y lo que hay en casa (sumar/restar, se está acabando, se acabó, vencimiento, pestaña Faltan) | ✅ partes 1 a 3 con la lista de compras, tiendas, precios, «No había», «Pagar aquí», precios en línea, ruta de compra, API, Android e iOS (18/11/2026) |
+| Despensa por artículos: lo que se acaba y va a la lista es el artículo («Cereal», tabla `articulos` con lo de casa, categoría, importancia y margen); los productos son sus opciones aceptadas (marca y presentación, `articulo_id` + `orden`: la favorita primero, se ordenan subiendo o bajando). `OpcionesService` sugiere qué opción y dónde: compara por gramo, mililitro o unidad si todas tienen presentación de la misma medida; puntaje = valor × (1 + margen)^lugar (sin margen gana la más barata y un empate la de más arriba). En la lista se agrega el artículo y al echarlo al carrito queda la opción que conviene en esa tienda (se puede cambiar; su precio va al historial de esa opción). La ruta de compra elige opción y tienda con el "equivalente" (al tamaño de la favorita) para no preferir el paquete chico. Los 10 productos existentes quedaron como la única opción de su artículo | ✅ (26/11/2026: web, API `/api/articulos`, Android e iOS) |
 
 ### API (para móviles)
 | Endpoint | Estado |
@@ -545,6 +548,7 @@ Registro de cada corte: fecha, efectivo, monto de cada cuenta, disponible de cad
 | Transferencias desde Efectivo, Cuentas y Tarjetas (avance) | ✅ |
 | Tarjetas: lista con su color, detalle (por pagar con costo de no pagar, próximo corte, sin facturar, cuotas, estados de cuenta), compras en cuotas, cargos y créditos | ✅ |
 | Contactos: lista con búsqueda y "nos deben", foto privada, crear/editar, prestar o anotar deudas, registrar y eliminar cobros | ✅ |
+| Compras en cuotas (lista con lo que debo, detalle con cada cuota, datos del plan) y deudas en cuotas en la ficha del contacto (vencido, cuotas, adelanto o próximas al registrar un pago) | ✅ (26/11/2026) |
 | Préstamos: lista con saldo y avance, detalle con cuota y cargos, registrar pago con la sugerencia del sistema, eliminar el último, simulador (pagar hoy, extra mensual, abono único) | ✅ |
 | Ingresos: fuentes con su plantilla, registrar pago recibido con desglose calculado y editable (los préstamos de planilla se pagan solos), eliminar recibos | ✅ |
 | Más: usuario, hogar y miembros, acceso a cuentas, contactos, préstamos e ingresos, cerrar sesión | ✅ |
@@ -568,6 +572,7 @@ SwiftUI + `@Observable`; cliente propio `API` (snake_case ↔ camelCase, token d
 | Cuentas: saldo, ciclo, resumen, movimientos (registrar/editar/eliminar), transferir y eliminar transferencias | ✅ |
 | Tarjetas: orden (se recuerda), foto del titular, por pagar con costo de no pagar, próximo corte, sin facturar (compra, cargo, crédito, cuotas), cuotas, cargos fijos, pagos, estados de cuenta, avances | ✅ |
 | Contactos: buscar, "nos deben", ficha con deudas y pagos, prestar/anotar, nos pagó (a una deuda o de la más antigua), foto (recorte 512 px), crear y editar | ✅ |
+| Compras en cuotas (lista con lo que debo, detalle con cada cuota, datos del plan) y deudas en cuotas en la ficha del contacto (vencido, cuotas, adelanto o próximas al registrar un pago) | ✅ (26/11/2026) |
 | Préstamos: resumen, logo o foto del contacto, detalle, registrar y eliminar el último pago, simulador "¿Y si…?" | ✅ |
 | Ingresos: fuentes, plantilla, pago recibido con propuesta de descuentos del servidor, eliminar | ✅ |
 | Alta y edición de cuentas, tarjetas, préstamos y fuentes; Mi perfil (nombre, correo, foto); categorías | ✅ |

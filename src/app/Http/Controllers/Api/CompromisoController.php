@@ -128,7 +128,7 @@ class CompromisoController extends Controller
     public function pagar(PagoCompromisoRequest $request, Compromiso $compromiso)
     {
         $this->own($request, $compromiso);
-        abort_unless($compromiso->estado === Compromiso::PENDIENTE, 422, 'Este compromiso ya no está pendiente.');
+        abort_unless($compromiso->aceptaPago(), 422, 'Este compromiso ya no está pendiente.');
 
         return new CompromisoResource(app(PagoCompromisoService::class)->pagar($request->user(), $compromiso, $request->validated()));
     }

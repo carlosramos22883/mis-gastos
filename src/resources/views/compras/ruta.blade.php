@@ -42,7 +42,7 @@
                     @endif
                 @endif
                 @if ($ruta['viejos'])
-                    <p class="mt-1 text-xs text-amber-800 dark:text-amber-300">{{ $ruta['viejos'] === 1 ? '1 precio tiene' : $ruta['viejos'].' precios tienen' }} más de {{ \App\Services\RutaCompraService::DIAS_VIEJO }} días: puede haber cambiado.</p>
+                    <p class="mt-1 text-xs text-amber-800 dark:text-amber-300">{{ $ruta['viejos'] === 1 ? '1 precio tiene' : $ruta['viejos'].' precios tienen' }} más de {{ \App\Services\OpcionesService::DIAS_VIEJO }} días: puede haber cambiado.</p>
                 @endif
             </div>
 
@@ -60,7 +60,8 @@
                             <li class="flex items-center justify-between gap-3 px-4 py-3 text-sm">
                                 <div class="min-w-0">
                                     <p class="text-gray-900 dark:text-gray-100">{{ $l['item']->descripcion }} <span class="text-gray-500 dark:text-gray-400">× {{ $l['item']->cantidad }}</span></p>
-                                    <p class="text-xs {{ $l['viejo'] ? 'text-amber-700 dark:text-amber-300' : 'text-gray-500 dark:text-gray-400' }}">{{ $dinero($l['por_unidad']) }} c/u · {{ $l['cuando'] }}</p>
+                                    @if (($l['item']->articulo?->opciones->count() ?? 0) > 1)<p class="text-xs font-medium text-primary-700 dark:text-primary-300">Lleva: {{ $l['opcion'] }}</p>@endif
+                                    <p class="text-xs {{ $l['viejo'] ? 'text-amber-700 dark:text-amber-300' : 'text-gray-500 dark:text-gray-400' }}">{{ $dinero($l['por_unidad']) }} c/u{{ $l['por_medida'] ? ' · '.$l['por_medida'] : '' }} · {{ $l['cuando'] }}</p>
                                 </div>
                                 <span class="shrink-0 font-semibold text-gray-900 dark:text-gray-100">{{ $dinero($l['subtotal']) }}</span>
                             </li>

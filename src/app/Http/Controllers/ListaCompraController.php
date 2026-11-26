@@ -6,11 +6,11 @@ use App\Http\Requests\ListaCompraItemRequest;
 use App\Models\ListaCompra;
 use App\Models\ListaCompraItem;
 use App\Models\Tienda;
+use App\Services\ArticuloService;
 use App\Services\CompraPagoService;
 use App\Services\ListaCompraService;
 use App\Services\PreciosEnLineaService;
 use App\Services\PrecioService;
-use App\Services\ProductoService;
 use App\Services\RutaCompraService;
 use Illuminate\Http\Request;
 
@@ -26,7 +26,7 @@ class ListaCompraController extends Controller
             'items', 'items as comprados_count' => fn ($q) => $q->where('comprado', true),
         ])->latest('terminada_at')->limit(30)->get();
         $abierta?->loadCount(['items', 'items as comprados_count' => fn ($q) => $q->where('comprado', true)]);
-        $faltan = app(ProductoService::class)->resumen($request->user())['faltan'];
+        $faltan = app(ArticuloService::class)->resumen($request->user())['faltan'];
 
         return view('compras.index', compact('abierta', 'historial', 'faltan'));
     }
@@ -47,8 +47,8 @@ class ListaCompraController extends Controller
         $resumen = $this->listas->resumen($lista);
         $tiendas = Tienda::opciones($request->user(), $lista->tienda_actual_id);
         $pagos = app(CompraPagoService::class)->deLista($lista);
-        $comparacion = $lista->abierta() ? $partes['pendientes']->filter(fn ($i) => $i->producto)
-            ->mapWithKeys(fn ($i) => [$i->id => app(PrecioService::class)->comparacion($i->producto, $request->user())])->all() : [];
+        $comparacion = $lista->abierta() ? $partes['pendientes']->filter(fn ($i) => $i->articulo)
+            ->mapWithKeys(fn ($i) => [$i->id => app(PrecioService::class)->comparacion($i->articulo, $request->user(), 4, $i->no_habia_tienda_id)])->all() : [];
         $enLinea = app(PreciosEnLineaService::class);
         $consultas = ['restantes' => $enLinea->restantesHoy($request->user()), 'fuentes' => $enLinea->fuentesDelHogar($request->user())->isNotEmpty()];
 
@@ -81,7 +81,7 @@ class ListaCompraController extends Controller
         $n = $this->listas->agregarFaltantes($lista, $request->user());
 
         return response()->json(['success' => true, 'message' => match ($n) {
-            0 => 'No falta nada más en la despensa.', 1 => 'Se agregó 1 producto que falta.', default => "Se agregaron {$n} productos que faltan.",
+            0 => 'No falta nada más en la despensa.', 1 => 'Se agregó 1 cosa que falta.', default => "Se agregaron {$n} cosas que faltan.",
         }]);
     }
 
@@ -91,7 +91,7 @@ class ListaCompraController extends Controller
         $n = $this->listas->terminar($lista);
 
         return response()->json(['success' => true, 'redirect' => route('compras.index'), 'message' => $n
-            ? ($n === 1 ? 'Compra terminada. 1 producto subió en tu despensa.' : "Compra terminada. {$n} productos subieron en tu despensa.")
+            ? ($n === 1 ? 'Compra terminada. 1 cosa subió en tu despensa.' : "Compra terminada. {$n} cosas subieron en tu despensa.")
             : 'Compra terminada.']);
     }
 
@@ -131,10 +131,10 @@ class ListaCompraController extends Controller
     /** Lo que la pantalla necesita de una cosa de la lista (itemCompra en app.js). */
     public static function datosItem(ListaCompraItem $item): array
     {
-        $item->loadMissing(['tienda', 'noHabiaEn']);
+        $item->loadMissing(['tienda', 'noHabiaEn', 'producto.articulo']);
 
         return [
-            'cantidad' => $item->cantidad, 'comprado' => $item->comprado,
+            'cantidad' => $item->cantidad, 'comprado' => $item->comprado, 'producto_id' => $item->producto_id, 'opcion' => $item->producto?->nombreOpcion(),
             'precio' => $item->precio !== null ? number_format((float) $item->precio, 2, '.', '') : null,
             'tienda' => $item->tienda?->nombre,
             'no_habia' => $item->noHabiaEn ? "No había en {$item->noHabiaEn->nombre} ({$item->no_habia_el->format('d/m')})" : null,

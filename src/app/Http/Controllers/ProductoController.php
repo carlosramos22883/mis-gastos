@@ -2,10 +2,8 @@
 
 namespace App\Http\Controllers;
 
-use App\Http\Requests\DespensaRequest;
 use App\Http\Requests\PrecioRequest;
 use App\Http\Requests\ProductoRequest;
-use App\Models\Catalogos\CategoriaDespensa;
 use App\Models\Precio;
 use App\Models\Producto;
 use App\Models\Tienda;
@@ -17,46 +15,37 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\ValidationException;
 
-/** Despensa: los productos que el hogar compra siempre. */
+/** Opciones de los artículos de la despensa (marca y presentación), con sus precios y su foto. */
 class ProductoController extends Controller
 {
     public function __construct(private readonly ProductoService $productos, private readonly DespensaService $despensa) {}
 
-    public function index(Request $request)
+    /** La despensa ahora es de artículos. */
+    public function index()
     {
-        $filtros = [
-            'buscar' => $request->string('buscar')->trim()->value(),
-            'categoria' => $request->integer('categoria') ?: null,
-            'importancia' => $request->get('importancia'),
-            'archivados' => $request->boolean('archivados'),
-            'faltan' => $request->boolean('faltan') && ! $request->boolean('archivados'),
-        ];
-        $productos = $this->productos->lista($request->user(), $filtros);
-        $categorias = CategoriaDespensa::opciones($filtros['categoria']);
-        $resumen = $this->productos->resumen($request->user());
-        $hoy = $this->despensa->hoy($request->user());
-        $estados = $productos->mapWithKeys(fn (Producto $p) => [$p->id => $this->despensa->estado($p, $hoy)]);
-
-        return view('productos.index', compact('productos', 'filtros', 'categorias', 'resumen', 'estados'));
+        return redirect()->route('articulos.index');
     }
 
-    public function create()
+    public function create(Request $request)
     {
-        return view('productos._form');
+        $articulo = $request->user()->articulos()->findOrFail($request->integer('articulo'));
+
+        return view('productos._form', ['articulo' => $articulo, 'articulos' => $this->articulosDelHogar($request)]);
     }
 
     public function store(ProductoRequest $request)
     {
-        $producto = $this->productos->crear($request->user(), $request->datos(), $request->file('foto'));
+        $articulo = $request->user()->articulos()->findOrFail($request->validated('articulo_id'));
+        $producto = $this->productos->crear($request->user(), $articulo, $request->datos(), $request->file('foto'));
 
-        return response()->json(['success' => true, 'message' => "Producto agregado: {$producto->nombreCompleto()}."]);
+        return response()->json(['success' => true, 'message' => "Opción agregada a {$articulo->nombre}: {$producto->nombreOpcion()}."]);
     }
 
     public function edit(Request $request, Producto $producto)
     {
         $this->own($request, $producto);
 
-        return view('productos._form', compact('producto'));
+        return view('productos._form', ['producto' => $producto, 'articulo' => $producto->articulo, 'articulos' => $this->articulosDelHogar($request)]);
     }
 
     public function update(ProductoRequest $request, Producto $producto)
@@ -64,7 +53,7 @@ class ProductoController extends Controller
         $this->own($request, $producto);
         $this->productos->actualizar($producto, $request->datos(), $request->file('foto'), $request->boolean('quitar_foto'));
 
-        return response()->json(['success' => true, 'message' => 'Producto actualizado.']);
+        return response()->json(['success' => true, 'message' => 'Opción actualizada.']);
     }
 
     public function destroy(Request $request, Producto $producto)
@@ -72,19 +61,10 @@ class ProductoController extends Controller
         $this->own($request, $producto);
         $this->productos->eliminar($producto);
 
-        return response()->json(['success' => true, 'message' => 'Producto eliminado.']);
+        return response()->json(['success' => true, 'message' => 'Opción quitada (con sus precios).']);
     }
 
-    /** Cambio rápido en lo que hay en casa (sumar, restar, «se está acabando», «se acabó», vencimiento). */
-    public function despensa(DespensaRequest $request, Producto $producto)
-    {
-        $this->own($request, $producto);
-        $producto = $this->despensa->ajustar($producto, $request->validated('accion'), $request->validated('valor'));
-
-        return response()->json(['success' => true, 'estado' => $this->despensa->estado($producto, $this->despensa->hoy($request->user()))]);
-    }
-
-    /** Precios del producto: el último de cada tienda (más barato por unidad primero) y el historial. */
+    /** Precios de la opción: el último de cada tienda (más barato primero) y el historial. */
     public function precios(Request $request, Producto $producto, PrecioService $precios)
     {
         $this->own($request, $producto);
@@ -123,6 +103,12 @@ class ProductoController extends Controller
         abort_unless($producto->foto && Storage::disk(ProductoService::DISCO)->exists($producto->foto), 404);
 
         return Storage::disk(ProductoService::DISCO)->response($producto->foto, null, ['Cache-Control' => 'private, max-age=86400']);
+    }
+
+    /** @return array<int, string> */
+    private function articulosDelHogar(Request $request): array
+    {
+        return $request->user()->articulos()->where('activo', true)->orderBy('nombre')->pluck('nombre', 'id')->all();
     }
 
     private function own(Request $request, Producto $producto): void

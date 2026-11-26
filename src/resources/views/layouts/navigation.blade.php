@@ -69,6 +69,10 @@
                        class="flex items-center gap-3 px-4 py-3 text-sm font-medium rounded-lg {{ request()->routeIs('tarjetas.*') ? 'bg-primary-50 text-primary-700 dark:bg-primary-900/30 dark:text-primary-400' : 'text-gray-600 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-700' }}">
                         {{ __('Tarjetas de crédito') }}
                     </a>
+                    <a href="{{ route('compras-cuotas.index') }}" @click="sidebarOpen = false"
+                       class="flex items-center gap-3 px-4 py-3 text-sm font-medium rounded-lg {{ request()->routeIs('compras-cuotas.*') ? 'bg-primary-50 text-primary-700 dark:bg-primary-900/30 dark:text-primary-400' : 'text-gray-600 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-700' }}">
+                        {{ __('Compras en cuotas') }}
+                    </a>
                 @endcan
                 @can('prestamos.view')
                     <a href="{{ route('prestamos.index') }}" @click="sidebarOpen = false"
@@ -95,8 +99,8 @@
                     </a>
                 @endcan
                 @can('despensa.view')
-                    <a href="{{ route('productos.index') }}" @click="sidebarOpen = false"
-                       class="flex items-center gap-3 px-4 py-3 text-sm font-medium rounded-lg {{ request()->routeIs('productos.*') ? 'bg-primary-50 text-primary-700 dark:bg-primary-900/30 dark:text-primary-400' : 'text-gray-600 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-700' }}">
+                    <a href="{{ route('articulos.index') }}" @click="sidebarOpen = false"
+                       class="flex items-center gap-3 px-4 py-3 text-sm font-medium rounded-lg {{ request()->routeIs('articulos.*', 'productos.*') ? 'bg-primary-50 text-primary-700 dark:bg-primary-900/30 dark:text-primary-400' : 'text-gray-600 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-700' }}">
                         {{ __('Despensa') }}
                     </a>
                     <a href="{{ route('compras.index') }}" @click="sidebarOpen = false"

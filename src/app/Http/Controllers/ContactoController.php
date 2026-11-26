@@ -66,10 +66,15 @@ class ContactoController extends Controller
         $this->own($request, $contacto);
         $hoy = Carbon::parse(Carbon::now($request->user()->zona_horaria ?: config('app.timezone'))->toDateString());
         $ficha = $this->contactos->ficha($contacto, $hoy);
-        $pagos = DeudaPago::with('deuda', 'movimientoCuenta.cuenta')->whereIn('deuda_id', $contacto->deudas->pluck('id'))
-            ->orderByDesc('fecha')->orderByDesc('id')->get();
+        $pagos = DeudaPago::with('deuda', 'movimientoCuenta.cuenta')
+            ->where(fn ($q) => $q->whereIn('deuda_id', $contacto->deudas->pluck('id'))->orWhere('contacto_id', $contacto->id))
+            ->orderByDesc('fecha')->orderByDesc('id')->get()->unique('id')->values();
+        $contacto->loadMissing('deudas.movimientoTarjeta');
+        $this->deudas->resumir($contacto);
+        // Las deudas en cuotas (ej. una compra a plazos con la tarjeta) con su tabla de cuotas
+        $cuotas = $contacto->deudas->mapWithKeys(fn ($d) => [$d->id => $this->deudas->cuotas($d, $hoy)])->filter();
 
-        return view('contactos.show', compact('contacto', 'ficha', 'pagos', 'hoy'));
+        return view('contactos.show', compact('contacto', 'ficha', 'pagos', 'hoy', 'cuotas'));
     }
 
     public function edit(Request $request, Contacto $contacto)
@@ -148,10 +153,17 @@ class ContactoController extends Controller
     public function crearPago(Request $request, Contacto $contacto)
     {
         $this->own($request, $contacto);
-        $contacto->load(['deudas' => fn ($q) => $q->withSum('pagos', 'monto')->orderBy('fecha')]);
+        $contacto->load(['deudas' => fn ($q) => $q->withSum('pagos', 'monto')->with('movimientoTarjeta')->orderBy('fecha')]);
         $this->deudas->resumir($contacto);
+        $enCuotas = $contacto->deudas->contains(fn ($d) => $d->pendiente() > 0 && $this->deudas->cuotas($d) !== null);
+        // Para repartirlo a mano: cada deuda abierta y, en las de cuotas, lo que falta de cada cuota (para «N cuotas»)
+        $abiertas = $contacto->deudas->filter(fn ($d) => $d->pendiente() > 0)->map(fn ($d) => [
+            'id' => $d->id, 'descripcion' => $d->descripcion, 'pendiente' => $d->pendiente(), 'vencido' => $this->deudas->vencido($d),
+            'cuotas' => collect($this->deudas->cuotas($d) ?? [])->filter(fn ($c) => $c['pagado'] < $c['monto'])
+                ->map(fn ($c) => ['numero' => $c['numero'], 'falta' => round($c['monto'] - $c['pagado'], 2)])->values()->all(),
+        ])->values();
 
-        return view('contactos._pago_form', ['contacto' => $contacto, 'destinos' => $this->origenes($request, false)]);
+        return view('contactos._pago_form', ['contacto' => $contacto, 'destinos' => $this->origenes($request, false), 'enCuotas' => $enCuotas, 'abiertas' => $abiertas]);
     }
 
     public function guardarPago(DeudaPagoRequest $request, Contacto $contacto)
@@ -159,9 +171,7 @@ class ContactoController extends Controller
         $this->own($request, $contacto);
         $pagos = $this->deudas->registrarPago($request->user(), $contacto, $request->validated());
 
-        return response()->json(['success' => true, 'message' => $pagos->count() > 1
-            ? "Pago aplicado a {$pagos->count()} deudas, de la más antigua a la más reciente."
-            : 'Pago registrado.']);
+        return response()->json(['success' => true, 'message' => $this->deudas->resumenPago($pagos)]);
     }
 
     public function eliminarPago(Request $request, DeudaPago $pago)

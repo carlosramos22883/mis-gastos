@@ -5,8 +5,8 @@ namespace App\Http\Requests;
 use Illuminate\Foundation\Http\FormRequest;
 
 /**
- * Agregar algo a la lista (POST: un producto del catálogo o algo anotado) o cambiar una cosa de la lista
- * (PATCH: cantidad o «en el carrito»). Web y API.
+ * Agregar algo a la lista (POST: un artículo de la despensa o algo anotado) o cambiar una cosa de la lista
+ * (PATCH: cantidad, la opción que se lleva, precio, «en el carrito» o «No había»). Web y API.
  */
 class ListaCompraItemRequest extends FormRequest
 {
@@ -21,14 +21,15 @@ class ListaCompraItemRequest extends FormRequest
             return [
                 'cantidad' => ['sometimes', 'integer', 'min:1', 'max:999'],
                 'comprado' => ['sometimes', 'boolean'],
+                'producto_id' => ['sometimes', 'nullable', 'integer'],
                 'no_habia' => ['sometimes', 'boolean'],
                 'precio' => ['sometimes', 'nullable', 'numeric', 'min:0', 'max:99999', 'regex:/^\d+(?:\.\d{1,2})?$/'],
             ];
         }
 
         return [
-            'producto_id' => ['nullable', 'integer', 'required_without:descripcion'],
-            'descripcion' => ['nullable', 'string', 'max:200', 'required_without:producto_id'],
+            'articulo_id' => ['nullable', 'integer', 'required_without:descripcion'],
+            'descripcion' => ['nullable', 'string', 'max:200', 'required_without:articulo_id'],
             'cantidad' => ['nullable', 'integer', 'min:1', 'max:999'],
         ];
     }
@@ -45,14 +46,14 @@ class ListaCompraItemRequest extends FormRequest
     {
         return [
             'precio.regex' => 'El precio lleva hasta 2 decimales.',
-            'producto_id.required_without' => 'Elige un producto o escribe lo que quieres anotar.',
-            'descripcion.required_without' => 'Elige un producto o escribe lo que quieres anotar.',
+            'articulo_id.required_without' => 'Elige algo de tu despensa o escribe lo que quieres anotar.',
+            'descripcion.required_without' => 'Elige algo de tu despensa o escribe lo que quieres anotar.',
         ];
     }
 
     public function attributes(): array
     {
-        return ['producto_id' => 'producto', 'descripcion' => 'lo que quieres anotar', 'cantidad' => 'cantidad'];
+        return ['articulo_id' => 'artículo', 'producto_id' => 'opción', 'descripcion' => 'lo que quieres anotar', 'cantidad' => 'cantidad'];
     }
 
     public function datos(): array

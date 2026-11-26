@@ -126,7 +126,7 @@ class ContactoTest extends TestCase
         $this->assertSame(105.0, $this->efectivo()); // 100 − 5 (camiseta) + 10 (pago)
         $this->assertSame(1, $this->user->movimientosEfectivo()->where('descripcion', 'Pago de Aquino')->count()); // un solo ingreso
 
-        $this->pagar(['monto' => '5.00'])->assertUnprocessable()->assertJsonValidationErrors('monto'); // supera lo pendiente
+        $this->pagar(['monto' => '5.00'])->assertUnprocessable()->assertJsonValidationErrors('resto'); // supera lo pendiente: ¿regalo o a su favor?
     }
 
     public function test_pagar_una_deuda_especifica(): void

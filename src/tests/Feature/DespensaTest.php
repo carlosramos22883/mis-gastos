@@ -2,8 +2,8 @@
 
 namespace Tests\Feature;
 
+use App\Models\Articulo;
 use App\Models\Catalogos\CategoriaDespensa;
-use App\Models\Producto;
 use App\Models\User;
 use App\Services\DespensaService;
 use Carbon\Carbon;
@@ -17,9 +17,9 @@ class DespensaTest extends TestCase
 
     private User $user;
 
-    private Producto $atun;
+    private Articulo $atun;
 
-    private Producto $leche;
+    private Articulo $leche;
 
     protected function setUp(): void
     {
@@ -28,9 +28,9 @@ class DespensaTest extends TestCase
         Carbon::setTestNow(Carbon::parse('2026-11-19 04:30:00', 'UTC'));
         $this->user = $this->usuario(['view', 'create', 'edit', 'delete']);
         $categoria = CategoriaDespensa::where('nombre', 'Enlatados')->value('id');
-        $this->atun = $this->user->productos()->create(['nombre' => 'Atún', 'marca' => 'Sardimar', 'categoria_despensa_id' => $categoria,
+        $this->atun = $this->user->articulos()->create(['nombre' => 'Atún', 'categoria_despensa_id' => $categoria,
             'importancia' => 'basico', 'duracion' => 'duradero', 'cantidad_ideal' => 4, 'avisar_cuando' => 1, 'en_casa' => 3]);
-        $this->leche = $this->user->productos()->create(['nombre' => 'Leche', 'marca' => 'Salud', 'categoria_despensa_id' => $categoria,
+        $this->leche = $this->user->articulos()->create(['nombre' => 'Leche', 'categoria_despensa_id' => $categoria,
             'importancia' => 'basico', 'duracion' => 'perecedero', 'cantidad_ideal' => 2]);
     }
 
@@ -50,9 +50,9 @@ class DespensaTest extends TestCase
         return $user;
     }
 
-    private function cambiar(Producto $producto, string $accion, $valor = null, ?User $user = null)
+    private function cambiar(Articulo $articulo, string $accion, $valor = null, ?User $user = null)
     {
-        return $this->actingAs($user ?? $this->user)->patchJson(route('productos.despensa', $producto), array_filter(['accion' => $accion, 'valor' => $valor], fn ($v) => $v !== null));
+        return $this->actingAs($user ?? $this->user)->patchJson(route('articulos.despensa', $articulo), array_filter(['accion' => $accion, 'valor' => $valor], fn ($v) => $v !== null));
     }
 
     public function test_restar_hasta_el_aviso_lo_pone_en_faltan_y_cuanto_comprar(): void
@@ -63,7 +63,7 @@ class DespensaTest extends TestCase
         $this->cambiar($this->atun, 'restar');
         $this->cambiar($this->atun, 'restar')->assertOk()->assertJsonPath('estado.en_casa', 0); // no baja de 0
 
-        $this->actingAs($this->user)->get(route('productos.index', ['faltan' => 1]))->assertOk()->assertSee('Atún')->assertDontSee('Leche');
+        $this->actingAs($this->user)->get(route('articulos.index', ['faltan' => 1]))->assertOk()->assertSee('Atún')->assertDontSee('Leche');
     }
 
     public function test_se_esta_acabando_y_al_comprar_se_quita(): void
@@ -113,8 +113,8 @@ class DespensaTest extends TestCase
     {
         $this->cambiar($this->atun, 'vence', '2027-01-01')->assertStatus(422)->assertJsonValidationErrors('valor');
 
-        $this->actingAs($this->user)->putJson(route('productos.update', $this->atun), [
-            'nombre' => 'Atún', 'marca' => 'Sardimar', 'categoria_despensa_id' => $this->atun->categoria_despensa_id,
+        $this->actingAs($this->user)->putJson(route('articulos.update', $this->atun), [
+            'nombre' => 'Atún', 'categoria_despensa_id' => $this->atun->categoria_despensa_id,
             'importancia' => 'basico', 'duracion' => 'duradero', 'en_casa' => '2', 'vence_el' => '2027-01-01',
         ])->assertOk();
         $this->assertNull($this->atun->fresh()->vence_el);
@@ -141,7 +141,7 @@ class DespensaTest extends TestCase
         $this->atun->update(['activo' => false]);
 
         $this->assertFalse(app(DespensaService::class)->falta($this->atun->fresh()));
-        $this->actingAs($this->user)->get(route('productos.index', ['faltan' => 1]))->assertSee('No falta nada');
+        $this->actingAs($this->user)->get(route('articulos.index', ['faltan' => 1]))->assertSee('No falta nada');
     }
 
     public function test_la_pantalla_muestra_el_resumen_y_los_controles(): void
@@ -150,14 +150,14 @@ class DespensaTest extends TestCase
         $this->cambiar($this->leche, 'vence', '2026-11-19');
         $this->cambiar($this->atun, 'se_acabo');
 
-        $this->actingAs($this->user)->get(route('productos.index'))->assertOk()
-            ->assertSee('Un producto vence pronto o ya venció.')
+        $this->actingAs($this->user)->get(route('articulos.index'))->assertOk()
+            ->assertSee('Algo vence pronto o ya venció.')
             ->assertSee('Se está acabando')->assertSee('Se acabó')
-            ->assertSee(route('productos.despensa', $this->atun));
+            ->assertSee(route('articulos.despensa', $this->atun));
 
         $soloVer = $this->usuario(['view']);
         $soloVer->forceFill(['hogar_id' => $this->user->hogar_id])->save();
-        $this->actingAs($soloVer)->get(route('productos.index'))->assertOk()->assertDontSee('Se está acabando');
+        $this->actingAs($soloVer)->get(route('articulos.index'))->assertOk()->assertDontSee('Se está acabando');
         $this->cambiar($this->atun, 'sumar', null, $soloVer)->assertForbidden();
     }
 

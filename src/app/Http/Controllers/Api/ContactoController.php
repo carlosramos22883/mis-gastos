@@ -105,7 +105,7 @@ class ContactoController extends Controller
     }
 
     #[OA\Post(path: '/api/contactos/{id}/pagos', summary: 'Registrar un pago del contacto', tags: ['Contactos'], security: [['bearerAuth' => []]],
-        description: 'destino: "efectivo" | "cuenta:{id}" | "ninguno". Sin deuda_id se reparte de la deuda más antigua a la más reciente.',
+        description: 'destino: "efectivo" | "cuenta:{id}" | "ninguno". Cubre primero lo vencido, de la deuda más antigua a la más reciente; lo que sobra va a las deudas en cuotas según sobrante: "ultimas" (adelanto a las últimas cuotas, por defecto) o "proximas". Con deuda_id se aplica solo a esa deuda. Repartido a mano: reparto = [{deuda_id, monto, adelanto}]. Si sobra dinero, resto = "regalo" (se queda en el ingreso) o "a_favor" (saldo a favor del contacto, se aplica solo a su próxima deuda); sin resto, responde 422 en "resto".',
         responses: [new OA\Response(response: 201, description: 'Contacto actualizado'), new OA\Response(response: 422, description: 'Supera lo pendiente')])]
     public function guardarPago(DeudaPagoRequest $request, Contacto $contacto)
     {
@@ -129,7 +129,7 @@ class ContactoController extends Controller
     {
         $this->own($request, $contacto);
         $contacto = $contacto->fresh();
-        $contacto->load(['deudas' => fn ($q) => $q->withSum('pagos', 'monto')->with('pagos')->orderBy('fecha')->orderBy('id')]);
+        $contacto->load(['deudas' => fn ($q) => $q->withSum('pagos', 'monto')->with('pagos', 'movimientoTarjeta')->orderBy('fecha')->orderBy('id')]);
 
         return $this->deudas->resumir($contacto)->setAttribute('con_detalle', true);
     }

@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Models\Articulo;
 use App\Models\Catalogos\CategoriaDespensa;
 use App\Models\ListaCompra;
 use App\Models\Precio;
@@ -19,7 +20,9 @@ class TiendaPrecioTest extends TestCase
 
     private User $user;
 
-    private Producto $atun;
+    private Articulo $atun;
+
+    private Producto $sardimar;
 
     private Tienda $selectos;
 
@@ -30,8 +33,9 @@ class TiendaPrecioTest extends TestCase
         parent::setUp();
         Carbon::setTestNow(Carbon::parse('2026-11-19 03:00:00', 'UTC')); // 18/11 en El Salvador
         $this->user = $this->usuario(['view', 'create', 'edit', 'delete']);
-        $this->atun = $this->user->productos()->create(['nombre' => 'Atún', 'marca' => 'Sardimar', 'categoria_despensa_id' => CategoriaDespensa::where('nombre', 'Enlatados')->value('id'),
+        $this->atun = $this->user->articulos()->create(['nombre' => 'Atún', 'categoria_despensa_id' => CategoriaDespensa::where('nombre', 'Enlatados')->value('id'),
             'importancia' => 'basico', 'duracion' => 'duradero', 'cantidad_ideal' => 4, 'avisar_cuando' => 1, 'en_casa' => 0]);
+        $this->sardimar = $this->user->productos()->create(['articulo_id' => $this->atun->id, 'marca' => 'Sardimar']);
         $this->selectos = $this->user->tiendas()->create(['nombre' => 'Súper Selectos', 'fuente' => 'selectos']);
         $this->walmart = $this->user->tiendas()->create(['nombre' => 'Walmart', 'fuente' => 'walmart']);
     }
@@ -54,7 +58,7 @@ class TiendaPrecioTest extends TestCase
 
     private function anotar(Tienda $tienda, string $precio, ?int $unidades = null, ?string $fecha = null)
     {
-        return $this->actingAs($this->user)->postJson(route('productos.precios.store', $this->atun),
+        return $this->actingAs($this->user)->postJson(route('productos.precios.store', $this->sardimar),
             array_filter(['tienda_id' => $tienda->id, 'precio' => $precio, 'unidades' => $unidades, 'fecha' => $fecha]));
     }
 
@@ -94,7 +98,7 @@ class TiendaPrecioTest extends TestCase
         $this->anotar($this->walmart, '$5.25', 3)->assertOk(); // 3 latas: 1.75 c/u
         $this->anotar($this->selectos, '1.99', null, '2026-11-10')->assertOk(); // más viejo: no es el último
 
-        $html = $this->actingAs($this->user)->get(route('productos.precios', $this->atun))->assertOk()
+        $html = $this->actingAs($this->user)->get(route('productos.precios', $this->sardimar))->assertOk()
             ->assertSee('Más barato')->assertSee('$ 5.25 × 3')->assertSee('$ 1.75 c/u')->assertSee('Anotado hoy')->assertSee('Historial (3)')->getContent();
         $this->assertLessThan(strpos($html, 'Súper Selectos'), strpos($html, 'Walmart'));
 
@@ -108,10 +112,10 @@ class TiendaPrecioTest extends TestCase
         $ajena = $otro->tiendas()->create(['nombre' => 'Ajena']);
 
         $this->anotar($ajena, '1.00')->assertStatus(422)->assertJsonValidationErrors('tienda_id');
-        $this->actingAs($otro)->get(route('productos.precios', $this->atun))->assertNotFound();
+        $this->actingAs($otro)->get(route('productos.precios', $this->sardimar))->assertNotFound();
 
-        $precio = Precio::create(['user_id' => $this->user->id, 'producto_id' => $this->atun->id, 'tienda_id' => $this->walmart->id, 'precio' => 2, 'origen' => 'compra', 'fecha' => '2026-11-18']);
-        $this->actingAs($this->user)->deleteJson(route('productos.precios.destroy', [$this->atun, $precio]))->assertNotFound();
+        $precio = Precio::create(['user_id' => $this->user->id, 'producto_id' => $this->sardimar->id, 'tienda_id' => $this->walmart->id, 'precio' => 2, 'origen' => 'compra', 'fecha' => '2026-11-18']);
+        $this->actingAs($this->user)->deleteJson(route('productos.precios.destroy', [$this->sardimar, $precio]))->assertNotFound();
     }
 
     // --- En la lista
@@ -184,6 +188,33 @@ class TiendaPrecioTest extends TestCase
             ->assertStatus(422)->assertJsonValidationErrors(['no_habia' => 'Elige primero en qué tienda estás.']);
         $ajena = $this->usuario(['view'])->tiendas()->create(['nombre' => 'Ajena']);
         $this->actingAs($this->user)->patchJson(route('compras.tienda', $lista), ['tienda_id' => $ajena->id])->assertStatus(422)->assertJsonValidationErrors('tienda_id');
+    }
+
+    public function test_en_la_tienda_se_lleva_la_opcion_que_conviene_ahi_y_su_precio(): void
+    {
+        // Atún: Sardimar 140 g (favorita) y Calvo 160 g. En Walmart: Sardimar $1.40 ($1.00 por 100 g), Calvo $1.44 ($0.90 por 100 g)
+        $this->sardimar->update(['cantidad' => 140, 'unidad' => 'g']);
+        $calvo = $this->user->productos()->create(['articulo_id' => $this->atun->id, 'orden' => 1, 'marca' => 'Calvo', 'cantidad' => 160, 'unidad' => 'g']);
+        $this->anotar($this->walmart, '1.40')->assertOk();
+        $this->actingAs($this->user)->postJson(route('productos.precios.store', $calvo), ['tienda_id' => $this->walmart->id, 'precio' => '1.44'])->assertOk();
+        $this->actingAs($this->user)->postJson(route('productos.precios.store', $calvo), ['tienda_id' => $this->selectos->id, 'precio' => '1.70'])->assertOk();
+
+        $lista = $this->listaEn($this->walmart);
+        $item = $lista->items()->firstOrFail();
+        $this->actingAs($this->user)->get(route('compras.show', $lista))->assertOk()
+            ->assertSee('Calvo · 160 g · Walmart · $0.90 por 100 g')->assertSee('Sardimar · 140 g · Walmart · $1.00 por 100 g');
+
+        $this->actingAs($this->user)->patchJson(route('compras.items.update', [$lista, $item]), ['comprado' => 1])->assertOk()
+            ->assertJsonPath('item.producto_id', $calvo->id)->assertJsonPath('item.precio', '1.44')->assertJsonPath('resumen.total', 5.76);
+        // Cambiar a la favorita trae su precio en esta tienda y el historial queda en esa opción
+        $this->actingAs($this->user)->patchJson(route('compras.items.update', [$lista, $item]), ['producto_id' => $this->sardimar->id])->assertOk()
+            ->assertJsonPath('item.opcion', 'Sardimar · 140 g')->assertJsonPath('item.precio', '1.40');
+        $this->assertSame($this->sardimar->id, Precio::where('lista_compra_item_id', $item->id)->value('producto_id'));
+
+        // Con margen de 15 % la favorita es la sugerida (11 % más cara por gramo)
+        $this->atun->update(['margen' => 15]);
+        $this->actingAs($this->user)->patchJson(route('compras.items.update', [$lista, $item]), ['comprado' => 0]);
+        $this->actingAs($this->user)->patchJson(route('compras.items.update', [$lista, $item]), ['comprado' => 1])->assertJsonPath('item.producto_id', $this->sardimar->id);
     }
 
     public function test_la_pantalla_de_la_lista_muestra_la_tienda_y_el_total(): void

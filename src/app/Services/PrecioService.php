@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Models\Articulo;
 use App\Models\ListaCompraItem;
 use App\Models\Precio;
 use App\Models\Producto;
@@ -15,7 +16,7 @@ use Illuminate\Support\Collection;
  */
 class PrecioService
 {
-    public function __construct(private readonly DespensaService $despensa) {}
+    public function __construct(private readonly DespensaService $despensa, private readonly OpcionesService $opciones) {}
 
     public function anotar(User $user, Producto $producto, Tienda $tienda, array $data): Precio
     {
@@ -64,23 +65,21 @@ class PrecioService
     }
 
     /**
-     * Para la lista: el último precio por unidad en cada tienda activa (del más barato al más caro) con su antigüedad.
+     * Para la lista: dónde conviene cada opción del artículo (la sugerida marcada), de la más conveniente a la menos, con
+     * la antigüedad de cada precio. Sin $todas, solo las primeras $limite (y siempre la sugerida).
      *
-     * @return list<array{tienda: string, tienda_id: int, por_unidad: float, cuando: string, viejo: bool, origen: string}>
+     * @return list<array{producto_id: int, opcion: string, tienda: string, tienda_id: int, precio: float, por_unidad: float, por_medida: ?string, cuando: string, viejo: bool, origen: string, sugerida: bool}>
      */
-    public function comparacion(Producto $producto, User $user, int $limite = 4): array
+    public function comparacion(Articulo $articulo, User $user, int $limite = 4, ?int $sinTienda = null): array
     {
-        $hoy = $this->despensa->hoy($user)->startOfDay();
+        $lista = collect($this->opciones->candidatos($articulo, $this->despensa->hoy($user), null, $sinTienda));
+        $mostrar = $lista->take($limite);
+        if (($sugerida = $lista->firstWhere('sugerida', true)) && ! $mostrar->contains('sugerida', true)) {
+            $mostrar = $mostrar->take($limite - 1)->push($sugerida);
+        }
 
-        return $this->ultimosPorTienda($producto)->filter(fn (Precio $p) => $p->tienda?->activo)->take($limite)
-            ->map(function (Precio $p) use ($hoy) {
-                $dias = (int) $p->fecha->copy()->startOfDay()->diffInDays($hoy, false);
-
-                return ['tienda' => $p->tienda->nombre, 'tienda_id' => $p->tienda_id, 'por_unidad' => round($p->porUnidad(), 2),
-                    'cuando' => match (true) {
-                        $dias <= 0 => 'hoy', $dias === 1 => 'ayer', default => $p->fecha->format('d/m')
-                    },
-                    'viejo' => $dias > 7, 'origen' => $p->origen];
-            })->values()->all();
+        return $mostrar->map(fn ($c) => ['producto_id' => $c['producto']->id, 'opcion' => $c['producto']->nombreOpcion(), 'tienda' => $c['tienda'],
+            'tienda_id' => $c['tienda_id'], 'precio' => $c['precio'], 'por_unidad' => $c['precio'], 'por_medida' => $c['por_medida'],
+            'cuando' => $c['cuando'], 'viejo' => $c['viejo'], 'origen' => $c['origen'], 'sugerida' => $c['sugerida']])->values()->all();
     }
 }

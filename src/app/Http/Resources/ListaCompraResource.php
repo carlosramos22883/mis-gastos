@@ -47,18 +47,21 @@ class ListaCompraResource extends JsonResource
     private function item(ListaCompraItem $i): array
     {
         $dinero = fn ($v) => $v === null ? null : number_format((float) $v, 2, '.', '');
-        $p = $i->producto;
+        $a = $i->articulo;
 
         return [
-            'id' => $i->id, 'producto_id' => $i->producto_id, 'descripcion' => $i->descripcion, 'cantidad' => $i->cantidad,
+            'id' => $i->id, 'articulo_id' => $i->articulo_id, 'descripcion' => $i->descripcion, 'cantidad' => $i->cantidad,
+            'producto_id' => $i->producto_id, 'opcion' => $i->producto?->nombreOpcion(), // la opción que se lleva (al echarlo al carrito)
+            'opciones' => $a ? $a->opciones->map(fn ($o) => ['id' => $o->id, 'nombre' => $o->nombreOpcion()])->values() : [],
             'automatico' => (bool) $i->automatico, 'comprado' => (bool) $i->comprado, 'precio' => $dinero($i->precio), 'subtotal' => $dinero($i->subtotal()),
             'tienda_id' => $i->tienda_id, 'tienda' => $i->tienda?->nombre,
             'no_habia_tienda_id' => $i->no_habia_tienda_id, 'no_habia_el' => $i->no_habia_el?->toDateString(),
             'no_habia' => $i->noHabiaEn ? "No había en {$i->noHabiaEn->nombre} ({$i->no_habia_el->format('d/m')})" : null,
             'extra' => (bool) $i->extra, 'pagado' => $i->compra_pago_id !== null, 'compra_pago_id' => $i->compra_pago_id,
-            'categoria' => $p?->categoria?->nombre, 'basico' => $p ? $p->esBasico() : false, 'foto_url' => $p?->urlFoto(true),
-            'comparacion' => collect($this->comparacion[$i->id] ?? [])->map(fn ($c) => ['tienda_id' => $c['tienda_id'], 'tienda' => $c['tienda'],
-                'por_unidad' => $dinero($c['por_unidad']), 'cuando' => $c['cuando'], 'viejo' => $c['viejo'], 'origen' => $c['origen']])->values(),
+            'categoria' => $a?->categoria?->nombre, 'basico' => $a ? $a->esBasico() : false, 'foto_url' => $i->producto?->urlFoto(true) ?? $a?->urlFoto(true),
+            'comparacion' => collect($this->comparacion[$i->id] ?? [])->map(fn ($c) => ['producto_id' => $c['producto_id'], 'opcion' => $c['opcion'],
+                'tienda_id' => $c['tienda_id'], 'tienda' => $c['tienda'], 'precio' => $dinero($c['precio']), 'por_unidad' => $dinero($c['precio']),
+                'por_medida' => $c['por_medida'], 'cuando' => $c['cuando'], 'viejo' => $c['viejo'], 'origen' => $c['origen'], 'sugerida' => $c['sugerida']])->values(),
         ];
     }
 }

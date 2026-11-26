@@ -48,6 +48,9 @@ class AppServiceProvider extends ServiceProvider
         // Cobrarle a un contacto su parte de un evento que pagó el hogar baja el gasto del evento en su categoría
         foreach (['saved', 'deleted'] as $evento) {
             DeudaPago::$evento(function (DeudaPago $pago) {
+                if (! $pago->deuda_id) {
+                    return; // saldo a favor: aún no es de ninguna deuda
+                }
                 $movimiento = Evento::whereHas('participantes', fn ($q) => $q->where('deuda_id', $pago->deuda_id))->first()?->movimiento();
                 if ($movimiento) {
                     app(PresupuestoService::class)->alCambiarMovimiento($movimiento);

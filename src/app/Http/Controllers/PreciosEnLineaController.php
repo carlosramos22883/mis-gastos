@@ -36,7 +36,7 @@ class PreciosEnLineaController extends Controller
         ]);
         $this->enLinea->enlazar($request->user(), $producto, $fuente, $data);
 
-        return response()->json(['success' => true, 'message' => 'Listo: '.$producto->nombre.' quedó ligado en '.$this->nombreFuente($fuente).'.']);
+        return response()->json(['success' => true, 'message' => 'Listo: '.$producto->nombreCompleto().' quedó ligado en '.$this->nombreFuente($fuente).'.']);
     }
 
     public function desenlazar(Request $request, Producto $producto, string $fuente)

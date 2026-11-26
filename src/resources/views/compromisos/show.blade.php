@@ -21,7 +21,7 @@
                         <x-secondary-button type="button" x-data x-on:click="$dispatch('load-compromiso-modal-form', '{{ route('compromisos.serie.edit', $compromiso) }}'); $dispatch('open-modal', 'compromiso-modal')">Editar la serie</x-secondary-button>
                     @endcan
                 @endif
-                @if ($compromiso->estado === \App\Models\Compromiso::PENDIENTE && ! $compromiso->es_presupuesto)
+                @if ($compromiso->aceptaPago())
                     @canany(['efectivo.create', 'cuentas.create'])
                         <x-primary-button type="button" x-on:click="$dispatch('load-pago-modal-form', '{{ route('compromisos.pagar', $compromiso) }}'); $dispatch('open-modal', 'pago-modal')">Pagar</x-primary-button>
                     @endcanany

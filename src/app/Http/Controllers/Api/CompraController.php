@@ -10,12 +10,12 @@ use App\Models\CompraPago;
 use App\Models\ConsultaPrecios;
 use App\Models\ListaCompra;
 use App\Models\ListaCompraItem;
+use App\Services\ArticuloService;
 use App\Services\CicloEfectivoService;
 use App\Services\CompraPagoService;
 use App\Services\ListaCompraService;
 use App\Services\PreciosEnLineaService;
 use App\Services\PrecioService;
-use App\Services\ProductoService;
 use App\Services\RutaCompraService;
 use Illuminate\Http\Request;
 use OpenApi\Attributes as OA;
@@ -36,7 +36,7 @@ class CompraController extends Controller
         return response()->json([
             'abierta' => $abierta ? new ListaCompraResource($abierta->setAttribute('resumen', $this->listas->resumen($abierta))) : null,
             'historial' => ListaCompraResource::collection($historial),
-            'faltan' => app(ProductoService::class)->resumen($request->user())['faltan'],
+            'faltan' => app(ArticuloService::class)->resumen($request->user())['faltan'],
         ]);
     }
 
@@ -47,7 +47,7 @@ class CompraController extends Controller
         return (new ListaCompraResource($this->detalle($request, $this->listas->crear($request->user()))))->response()->setStatusCode(201);
     }
 
-    #[OA\Get(path: '/api/compras/{id}', summary: 'Lista con pendientes, en el carrito, pagos, resumen y comparación de precios', tags: ['Compras'], security: [['bearerAuth' => []]],
+    #[OA\Get(path: '/api/compras/{id}', summary: 'Lista con pendientes, en el carrito, pagos, resumen y comparación de precios (cada opción en cada tienda; sugerida = la que conviene)', tags: ['Compras'], security: [['bearerAuth' => []]],
         responses: [new OA\Response(response: 200, description: 'Detalle'), new OA\Response(response: 404, description: 'No existe o es de otro hogar')])]
     public function show(Request $request, ListaCompra $lista)
     {
@@ -75,7 +75,7 @@ class CompraController extends Controller
     }
 
     #[OA\Post(path: '/api/compras/{id}/terminar', summary: 'Terminar: lo comprado sube en la despensa', tags: ['Compras'], security: [['bearerAuth' => []]],
-        responses: [new OA\Response(response: 200, description: 'Lista terminada (subieron = cuántos productos)')])]
+        responses: [new OA\Response(response: 200, description: 'Lista terminada (subieron = cuántos artículos)')])]
     public function terminar(Request $request, ListaCompra $lista)
     {
         $this->own($request, $lista);
@@ -95,7 +95,7 @@ class CompraController extends Controller
         return new ListaCompraResource($this->detalle($request, $lista));
     }
 
-    #[OA\Post(path: '/api/compras/{id}/items', summary: 'Agregar un producto (producto_id) o algo anotado (descripcion), con cantidad', tags: ['Compras'], security: [['bearerAuth' => []]],
+    #[OA\Post(path: '/api/compras/{id}/items', summary: 'Agregar un artículo de la despensa (articulo_id) o algo anotado (descripcion), con cantidad', tags: ['Compras'], security: [['bearerAuth' => []]],
         responses: [new OA\Response(response: 201, description: 'Lista'), new OA\Response(response: 422, description: 'Ya está o no es del hogar')])]
     public function agregarItem(ListaCompraItemRequest $request, ListaCompra $lista)
     {
@@ -105,8 +105,8 @@ class CompraController extends Controller
         return (new ListaCompraResource($this->detalle($request, $lista)))->response()->setStatusCode(201);
     }
 
-    #[OA\Patch(path: '/api/compras/{id}/items/{item}', summary: 'Cambiar cantidad, precio (c/u), comprado (al carrito) o no_habia', tags: ['Compras'], security: [['bearerAuth' => []]],
-        description: 'Al echarlo al carrito toma la tienda elegida y su último precio por unidad. no_habia requiere tienda. Lo ya pagado no se cambia (422).',
+    #[OA\Patch(path: '/api/compras/{id}/items/{item}', summary: 'Cambiar cantidad, precio (c/u), la opción que se lleva (producto_id), comprado (al carrito) o no_habia', tags: ['Compras'], security: [['bearerAuth' => []]],
+        description: 'Al echarlo al carrito toma la tienda elegida, la opción indicada (o la que conviene en esa tienda) y su último precio ahí. Cambiar producto_id en el carrito vuelve a sugerir el precio. no_habia requiere tienda. Lo ya pagado no se cambia (422).',
         responses: [new OA\Response(response: 200, description: 'Lista')])]
     public function actualizarItem(ListaCompraItemRequest $request, ListaCompra $lista, ListaCompraItem $item)
     {
@@ -198,7 +198,7 @@ class CompraController extends Controller
 
     #[OA\Get(path: '/api/compras/{id}/ruta', summary: 'Ruta de compra: en qué tiendas comprar lo que falta', tags: ['Compras'], security: [['bearerAuth' => []]],
         parameters: [new OA\Parameter(name: 'costo', in: 'query', description: 'Lo que cuesta ir a una tienda más (por defecto 2.00)', schema: new OA\Schema(type: 'number'))],
-        responses: [new OA\Response(response: 200, description: 'paradas[] {tienda, subtotal, items[]}, total, costo_ir, una_tienda, ahorro, sin_precio[], viejos')])]
+        responses: [new OA\Response(response: 200, description: 'paradas[] {tienda, subtotal, items[] (con la opción a llevar)}, total, costo_ir, una_tienda, ahorro, sin_precio[], viejos')])]
     public function ruta(Request $request, ListaCompra $lista)
     {
         $this->own($request, $lista);
@@ -212,7 +212,8 @@ class CompraController extends Controller
         return response()->json([
             'costo_visita' => $dinero($r['costo_visita']),
             'paradas' => collect($plan['tiendas'] ?? [])->map(fn ($p) => ['tienda_id' => $p['tienda']->id, 'tienda' => $p['tienda']->nombre, 'subtotal' => $dinero($p['subtotal']),
-                'items' => collect($p['items'])->map(fn ($l) => $item($l['item']) + ['por_unidad' => $dinero($l['por_unidad']), 'subtotal' => $dinero($l['subtotal']),
+                'items' => collect($p['items'])->map(fn ($l) => $item($l['item']) + ['producto_id' => $l['producto_id'], 'opcion' => $l['opcion'],
+                    'por_unidad' => $dinero($l['por_unidad']), 'por_medida' => $l['por_medida'], 'subtotal' => $dinero($l['subtotal']),
                     'cuando' => $l['cuando'], 'viejo' => $l['viejo']])->values()])->values(),
             'total' => $dinero($plan['total'] ?? null),
             'costo_ir' => $dinero($plan['costo_ir'] ?? null),
@@ -229,8 +230,8 @@ class CompraController extends Controller
         $this->own($request, $lista);
         $lista = $lista->fresh(['tiendaActual']);
         $partes = $this->listas->partes($lista);
-        $comparacion = $lista->abierta() ? $partes['pendientes']->filter(fn ($i) => $i->producto)
-            ->mapWithKeys(fn ($i) => [$i->id => app(PrecioService::class)->comparacion($i->producto, $request->user())])->all() : [];
+        $comparacion = $lista->abierta() ? $partes['pendientes']->filter(fn ($i) => $i->articulo)
+            ->mapWithKeys(fn ($i) => [$i->id => app(PrecioService::class)->comparacion($i->articulo, $request->user(), 6, $i->no_habia_tienda_id)])->all() : [];
 
         return $lista->setAttribute('partes', $partes)->setAttribute('resumen', $this->listas->resumen($lista))
             ->setAttribute('pagosDetalle', $this->pagos->deLista($lista))->setAttribute('comparacion', $comparacion)

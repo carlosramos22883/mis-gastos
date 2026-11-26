@@ -161,6 +161,47 @@ class PagoDeMasTarjetaTest extends TestCase
             ->assertJsonPath('data.movimientos.0.gestionado_en', 'Compromisos')->assertJsonPath('data.movimientos.0.editable', false);
     }
 
+    /** Caso real: se pagó con otra tarjeta, el banco lo dejó flotante, se pagó otra vez desde la cuenta y al día siguiente se aplicaron los dos. */
+    public function test_un_estado_de_cuenta_ya_pagado_acepta_un_pago_repetido_como_credito(): void
+    {
+        $atlantida = $this->user->tarjetasCredito()->create(['nombre' => 'Atlántida', 'limite_credito' => 500, 'dia_corte' => 10, 'dia_pago' => 1, 'fecha_registro' => '2026-09-16', 'color' => '#2563EB']);
+        $this->actingAs($this->user)->postJson(route('compromisos.pagar.store', $this->corte), [
+            'origen' => 'tarjeta:'.$atlantida->id, 'monto' => '78.06', 'fecha' => '2026-10-20', 'descripcion' => 'Pago con NPE',
+        ])->assertOk();
+        $this->assertSame(Compromiso::PAGADO, $this->corte->fresh()->estado);
+        $this->actingAs($this->user)->get(route('compromisos.show', $this->corte))->assertOk()->assertSee(route('compromisos.pagar', $this->corte));
+        $this->actingAs($this->user)->get(route('compromisos.pagar', $this->corte))->assertOk()->assertSee('Ya está pagado');
+
+        $this->pagar('78.06', $this->corte->fresh())->assertOk()
+            ->assertJsonPath('message', 'Compromiso pagado por completo. Pagaste $ 78.06 de más: quedaron como crédito en la tarjeta.');
+
+        $this->assertSame([Compromiso::PAGADO, '0.00'], [$this->corte->fresh()->estado, $this->corte->fresh()->saldo_pendiente]);
+        $this->assertSame(421.94, app(CuentaService::class)->saldo($this->cuenta)); // salió de la cuenta
+        $this->assertSame('78.06', $this->excedente()->monto);
+        $this->assertSame(1078.06, $this->servicio()->disponible($this->tarjeta)); // saldo a favor
+        $this->assertSame(421.94, $this->servicio()->disponible($atlantida));
+
+        // Si se elimina el pago repetido, todo vuelve a como estaba
+        app(CuentaService::class)->eliminarMovimiento(MovimientoCuenta::where('compromiso_id', $this->corte->id)->firstOrFail());
+        $this->assertNull($this->excedente());
+        $this->assertSame([Compromiso::PAGADO, 1000.0], [$this->corte->fresh()->estado, $this->servicio()->disponible($this->tarjeta)]);
+    }
+
+    public function test_por_api_un_estado_de_cuenta_pagado_acepta_otro_pago_pero_no_uno_cancelado(): void
+    {
+        $this->pagar('78.06')->assertOk();
+        Sanctum::actingAs($this->user);
+        $this->postJson("/api/compromisos/{$this->corte->id}/pagar", [
+            'origen' => 'cuenta:'.$this->cuenta->id, 'monto' => '78.06', 'fecha' => '2026-10-20', 'descripcion' => 'Pago repetido',
+        ])->assertOk()->assertJsonPath('data.excedente', '78.06');
+
+        $luz = app(CompromisoService::class)->crearUnico($this->user, ['descripcion' => 'Luz', 'monto' => 30, 'fecha_esperada' => '2026-10-25', 'medio_pago' => 'por_definir']);
+        $luz->update(['estado' => Compromiso::PAGADO, 'saldo_pendiente' => 0]);
+        $this->postJson("/api/compromisos/{$luz->id}/pagar", [
+            'origen' => 'cuenta:'.$this->cuenta->id, 'monto' => '30.00', 'fecha' => '2026-10-20', 'descripcion' => 'Luz otra vez',
+        ])->assertStatus(422);
+    }
+
     public function test_un_compromiso_que_no_es_de_tarjeta_no_acepta_pagar_de_mas(): void
     {
         $luz = app(CompromisoService::class)->crearUnico($this->user, ['descripcion' => 'Luz', 'monto' => 30, 'fecha_esperada' => '2026-10-25', 'medio_pago' => 'por_definir']);

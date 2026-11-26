@@ -54,6 +54,6 @@ class PagoCompromisoController extends Controller
     private function own(Request $request, Compromiso $compromiso): void
     {
         abort_unless($compromiso->esDelHogar($request->user()), 404);
-        abort_unless($compromiso->estado === Compromiso::PENDIENTE, 403, 'Este compromiso ya no está pendiente.');
+        abort_unless($compromiso->aceptaPago(), 403, 'Este compromiso ya no está pendiente.');
     }
 }

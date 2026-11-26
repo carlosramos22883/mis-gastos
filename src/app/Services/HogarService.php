@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Models\Articulo;
 use App\Models\CargoFijoTarjeta;
 use App\Models\CategoriaPersonal;
 use App\Models\CompraPago;
@@ -50,7 +51,7 @@ class HogarService
         Cuenta::class, Transferencia::class, MovimientoCuenta::class, TarjetaCredito::class, MovimientoTarjeta::class,
         Contacto::class, Deuda::class, DeudaPago::class, Prestamo::class, PrestamoPago::class,
         FuenteIngreso::class, Ingreso::class, CargoFijoTarjeta::class, Evento::class, EscenarioProyeccion::class,
-        PresupuestoTraspaso::class, Producto::class, ListaCompra::class, Tienda::class, Precio::class, CompraPago::class, ConsultaPrecios::class,
+        PresupuestoTraspaso::class, Articulo::class, Producto::class, ListaCompra::class, Tienda::class, Precio::class, CompraPago::class, ConsultaPrecios::class,
     ];
 
     /** Modelos con categoría (para unificar categorías al fusionar hogares). */

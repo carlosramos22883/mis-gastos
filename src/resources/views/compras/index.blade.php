@@ -13,12 +13,12 @@
             <div class="rounded-xl bg-white p-6 shadow dark:bg-gray-800">
                 <p class="text-gray-700 dark:text-gray-200">
                     @if ($faltan)
-                        En tu despensa {{ $faltan === 1 ? 'falta 1 producto' : "faltan {$faltan} productos" }}. La lista nueva {{ $faltan === 1 ? 'lo trae' : 'los trae' }} ya {{ $faltan === 1 ? 'agregado' : 'agregados' }}, con cuántos comprar.
+                        En tu despensa {{ $faltan === 1 ? 'falta 1 cosa' : "faltan {$faltan} cosas" }}. La lista nueva {{ $faltan === 1 ? 'la trae' : 'las trae' }} ya {{ $faltan === 1 ? 'agregada' : 'agregadas' }}, con cuántos comprar.
                     @else
                         No falta nada en tu despensa. Puedes abrir una lista y agregar lo que quieras.
                     @endif
                 </p>
-                <p class="mt-1 text-sm text-gray-500 dark:text-gray-400">Después quitas lo que no quieras, agregas otros productos o anotas cosas que no están en tu despensa.</p>
+                <p class="mt-1 text-sm text-gray-500 dark:text-gray-400">Después quitas lo que no quieras, agregas otras cosas de tu despensa o anotas cosas que no están en tu despensa.</p>
                 @can('despensa.create')
                     <form method="POST" action="{{ route('compras.store') }}" class="mt-4">
                         @csrf

@@ -92,6 +92,19 @@ class Compromiso extends Model
         return $this->hasMany(MovimientoCuenta::class);
     }
 
+    /**
+     * Si todavía se le puede registrar un pago. Un estado de cuenta de tarjeta ya pagado también lo acepta: un pago
+     * doble (ej. el banco lo dejó flotante y se pagó otra vez) entra completo como crédito en la tarjeta.
+     */
+    public function aceptaPago(): bool
+    {
+        if ($this->es_presupuesto) {
+            return false;
+        }
+
+        return $this->estado === self::PENDIENTE || ($this->estado === self::PAGADO && $this->tarjeta_credito_id);
+    }
+
     public function montoPagado(): float
     {
         return round((float) $this->monto - (float) $this->saldo_pendiente, 2);

@@ -141,7 +141,7 @@ class PreciosEnLineaService
     }
 
     /**
-     * Empieza (o continúa, si quedó a medias hoy) la consulta de los productos ligados que faltan en la lista. Null si
+     * Empieza (o continúa, si quedó a medias hoy) la consulta de las opciones ligadas de lo que falta en la lista. Null si
      * todos los precios ya se leyeron hoy (no gasta una consulta).
      */
     public function iniciar(User $user, ListaCompra $lista): ?ConsultaPrecios
@@ -161,10 +161,12 @@ class PreciosEnLineaService
             if ($fuentes->isEmpty()) {
                 throw ValidationException::withMessages(['consulta' => 'Agrega en Tiendas las que tienen precios en línea (Walmart, Don Juan o Selectos).']);
             }
-            $productos = $lista->items()->where('comprado', false)->whereNotNull('producto_id')->with('producto')->get()->pluck('producto')->filter()
+            // Todas las opciones de lo que falta comprar: así se sabe cuál conviene
+            $productos = $lista->items()->where('comprado', false)->whereNotNull('articulo_id')->with('articulo.opciones')->get()
+                ->flatMap(fn ($i) => $i->articulo->opciones)->unique('id')
                 ->filter(fn (Producto $p) => $this->enlacesConTienda($p, $fuentes)->isNotEmpty())->values();
             if ($productos->isEmpty()) {
-                throw ValidationException::withMessages(['consulta' => 'Ningún producto pendiente de la lista está ligado con una tienda en línea. Lígalos en Despensa → Precios.']);
+                throw ValidationException::withMessages(['consulta' => 'Ninguna opción de lo que falta en la lista está ligada con una tienda en línea. Lígalas en Despensa → Precios.']);
             }
             if ($productos->every(fn (Producto $p) => $this->enlacesConTienda($p, $fuentes)->every(fn ($e) => $this->vigente($user, $p, $fuentes[$e->fuente])))) {
                 return null;

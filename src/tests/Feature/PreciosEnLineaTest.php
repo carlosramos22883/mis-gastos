@@ -56,15 +56,17 @@ class PreciosEnLineaTest extends TestCase
         }
         $this->actingAs($this->user);
         $categoria = CategoriaDespensa::where('nombre', 'Enlatados')->value('id');
-        $this->atun = $this->user->productos()->create(['nombre' => 'Atún', 'marca' => 'Sardimar', 'cantidad' => 140, 'unidad' => 'g', 'codigo_barras' => '7441002649270',
-            'categoria_despensa_id' => $categoria, 'importancia' => 'basico', 'duracion' => 'duradero', 'cantidad_ideal' => 4, 'avisar_cuando' => 1, 'en_casa' => 0]);
-        $this->leche = $this->user->productos()->create(['nombre' => 'Leche', 'marca' => 'Salud', 'categoria_despensa_id' => $categoria, 'importancia' => 'basico', 'duracion' => 'duradero']);
+        $atun = $this->user->articulos()->create(['nombre' => 'Atún', 'categoria_despensa_id' => $categoria, 'importancia' => 'basico', 'duracion' => 'duradero',
+            'cantidad_ideal' => 4, 'avisar_cuando' => 1, 'en_casa' => 0]);
+        $leche = $this->user->articulos()->create(['nombre' => 'Leche', 'categoria_despensa_id' => $categoria, 'importancia' => 'basico', 'duracion' => 'duradero']);
+        $this->atun = $this->user->productos()->create(['articulo_id' => $atun->id, 'marca' => 'Sardimar', 'cantidad' => 140, 'unidad' => 'g', 'codigo_barras' => '7441002649270']);
+        $this->leche = $this->user->productos()->create(['articulo_id' => $leche->id, 'marca' => 'Salud']);
         $this->walmart = $this->user->tiendas()->create(['nombre' => 'Walmart', 'fuente' => 'walmart']);
         $this->donjuan = $this->user->tiendas()->create(['nombre' => 'La Despensa de Don Juan', 'fuente' => 'donjuan']);
         $this->selectos = $this->user->tiendas()->create(['nombre' => 'Súper Selectos', 'fuente' => 'selectos']);
         $this->lista = ListaCompra::create(['user_id' => $this->user->id, 'nombre' => 'Compras']);
-        $this->lista->items()->create(['producto_id' => $this->atun->id, 'descripcion' => 'Atún Sardimar 140 g', 'cantidad' => 4]);
-        $this->lista->items()->create(['producto_id' => $this->leche->id, 'descripcion' => 'Leche Salud', 'cantidad' => 2]);
+        $this->lista->items()->create(['articulo_id' => $atun->id, 'descripcion' => 'Atún', 'cantidad' => 4]);
+        $this->lista->items()->create(['articulo_id' => $leche->id, 'descripcion' => 'Leche', 'cantidad' => 2]);
 
         Http::preventStrayRequests();
         Http::fake(function (Request $request) {
@@ -149,7 +151,7 @@ class PreciosEnLineaTest extends TestCase
     public function test_ligar_walmart_liga_tambien_don_juan_y_guarda_el_precio_visto(): void
     {
         $this->enlazar($this->atun, 'walmart', ['codigo' => '4082301', 'nombre' => 'Atún Sardimar Trocitos Ahumado - 140 g', 'url' => 'https://www.walmart.com.sv/4082301/p', 'precio' => '1.90'])
-            ->assertOk()->assertJsonPath('message', 'Listo: Atún quedó ligado en Walmart.');
+            ->assertOk()->assertJsonPath('message', 'Listo: Atún Sardimar 140 g quedó ligado en Walmart.');
 
         $this->assertSame(['donjuan' => 'https://www.ladespensadedonjuan.com.sv/4082301/p', 'walmart' => 'https://www.walmart.com.sv/4082301/p'],
             ProductoEnLinea::orderBy('fuente')->pluck('url', 'fuente')->all());

@@ -14,8 +14,10 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
  * cuenta, vía transferencia), cargo (intereses, seguro, comisión o mora) y credito (devolución o promoción).
  * Un cargo con compromiso_id (mora) se cobra en su propio compromiso y no entra en los cortes. Un crédito con
  * excedente_compromiso_id es lo que se pagó de más en ese compromiso (se gestiona desde el pago).
+ * Plan de una compra en cuotas registrada a medio plan: "cuotas_previas" ya se pagaron antes de registrarla (la primera
+ * cuota registrada es la cuotas_previas + 1), "plazo_original" es el plazo del banco y "monto_original" el desembolso.
  */
-#[Fillable(['user_id', 'contacto_id', 'tarjeta_credito_id', 'categoria_personal_id', 'compromiso_id', 'pago_compromiso_id', 'excedente_compromiso_id', 'cargo_fijo_id', 'transferencia_id', 'tipo', 'descripcion', 'comentario', 'monto', 'fecha', 'cuotas', 'dia_cuota'])]
+#[Fillable(['user_id', 'contacto_id', 'tarjeta_credito_id', 'categoria_personal_id', 'compromiso_id', 'pago_compromiso_id', 'excedente_compromiso_id', 'cargo_fijo_id', 'transferencia_id', 'tipo', 'descripcion', 'comentario', 'monto', 'fecha', 'cuotas', 'dia_cuota', 'cuotas_previas', 'plazo_original', 'monto_original'])]
 class MovimientoTarjeta extends Model
 {
     use PerteneceAHogar;
@@ -26,7 +28,7 @@ class MovimientoTarjeta extends Model
 
     protected function casts(): array
     {
-        return ['monto' => 'decimal:2', 'fecha' => 'date', 'cuotas' => 'integer', 'dia_cuota' => 'integer'];
+        return ['monto' => 'decimal:2', 'fecha' => 'date', 'cuotas' => 'integer', 'dia_cuota' => 'integer', 'cuotas_previas' => 'integer', 'plazo_original' => 'integer', 'monto_original' => 'decimal:2'];
     }
 
     public function tarjeta(): BelongsTo
@@ -57,6 +59,18 @@ class MovimientoTarjeta extends Model
     public function esEnCuotas(): bool
     {
         return $this->tipo === 'compra' && $this->cuotas > 1;
+    }
+
+    /** Número de la cuota $n (desde 1) de lo registrado, contado en el plan del banco: con 18 previas, la 1 es la 19. */
+    public function numeroCuota(int $n): int
+    {
+        return (int) $this->cuotas_previas + $n;
+    }
+
+    /** Plazo total del plan del banco (36 si se registraron las cuotas 19 a 36). */
+    public function plazo(): int
+    {
+        return max((int) $this->plazo_original, (int) $this->cuotas_previas + (int) $this->cuotas);
     }
 
     /** Con quién (persona, tienda, empresa…). */

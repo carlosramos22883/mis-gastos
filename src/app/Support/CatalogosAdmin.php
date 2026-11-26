@@ -2,6 +2,7 @@
 
 namespace App\Support;
 
+use App\Models\Articulo;
 use App\Models\Banco;
 use App\Models\Catalogos\CategoriaDespensa;
 use App\Models\Catalogos\ConceptoPlanilla;
@@ -12,7 +13,6 @@ use App\Models\Catalogos\TipoPrestamo;
 use App\Models\Contacto;
 use App\Models\FuenteIngreso;
 use App\Models\Prestamo;
-use App\Models\Producto;
 
 /**
  * Catálogos simples que el administrador mantiene con un solo CRUD genérico (Admin\CatalogoGenericoController).
@@ -39,7 +39,7 @@ class CatalogosAdmin
         ],
         'categorias-despensa' => [
             'modelo' => CategoriaDespensa::class, 'permiso' => 'categorias_despensa', 'titulo' => 'Categorías de despensa', 'singular' => 'categoría de despensa',
-            'ejemplo' => 'Ej: Cereales', 'usos' => [Producto::class => 'categoria_despensa_id'], 'campos' => [],
+            'ejemplo' => 'Ej: Cereales', 'usos' => [Articulo::class => 'categoria_despensa_id'], 'campos' => [],
         ],
         'conceptos-planilla' => [
             'modelo' => ConceptoPlanilla::class, 'permiso' => 'conceptos_planilla', 'titulo' => 'Conceptos de planilla', 'singular' => 'concepto de planilla',

@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
+use App\Models\Articulo;
 use App\Models\Banco;
 use App\Models\Catalogos\Catalogo;
 use App\Models\Catalogos\CategoriaDespensa;
@@ -38,7 +39,7 @@ class CatalogoController extends Controller
             'conceptos_planilla' => ConceptoPlanilla::where('activo', true)->ordenados()->get(['id', 'nombre', 'tipo', 'porcentaje', 'tope', 'monto', 'descripcion']),
             'categorias_despensa' => $this->simple(CategoriaDespensa::class),
             // Valores fijos de la despensa (clave => texto)
-            'despensa' => ['importancias' => Producto::IMPORTANCIAS, 'duraciones' => Producto::DURACIONES, 'unidades' => Producto::UNIDADES,
+            'despensa' => ['importancias' => Articulo::IMPORTANCIAS, 'duraciones' => Articulo::DURACIONES, 'unidades' => Producto::UNIDADES,
                 'fuentes' => Tienda::FUENTES, 'tiendas_comunes' => Tienda::COMUNES],
             'marcas_red' => MarcaRed::where('activo', true)->orderBy('nombre')->get()->map(fn ($m) => ['id' => $m->id, 'nombre' => $m->nombre, 'color' => $m->color, 'logo_url' => $logo($m->logo)]),
         ]);

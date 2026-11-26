@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Models\Articulo;
 use App\Models\Hogar;
 use App\Models\ListaCompra;
 use App\Models\ListaCompraItem;
@@ -15,17 +16,18 @@ use Illuminate\Validation\ValidationException;
 /**
  * Listas de compras (una por viaje, una sola abierta por hogar).
  *
- *  - Al crearla entra sola lo que falta en la despensa, con lo que hay que comprar para llegar a la cantidad ideal.
- *  - Se pueden agregar productos del catálogo (aunque no falten) o anotar cosas fuera del catálogo.
- *  - Se elige en qué tienda se está comprando: al echar algo al carrito queda con esa tienda y, si no tiene precio, con
- *    el último conocido de esa tienda (por unidad). Su precio pasa al historial de precios (PrecioService).
+ *  - La lista es de artículos («Cereal»). Al crearla entra sola lo que falta en la despensa, con lo que hay que comprar
+ *    para llegar a la cantidad ideal. Se pueden agregar artículos (aunque no falten) o anotar cosas fuera de la despensa.
+ *  - Se elige en qué tienda se está comprando: al echar algo al carrito queda con esa tienda y con la opción que se lleva
+ *    (la elegida o, si no, la sugerida en esa tienda: OpcionesService) y, si no tiene precio, con el último conocido de
+ *    esa opción en esa tienda. Su precio pasa al historial de precios de la opción (PrecioService).
  *  - «No había» queda con la tienda y la fecha, y la cosa sigue pendiente por si se encuentra en otra tienda.
  *  - «Pagar aquí» (CompraPagoService) registra el gasto de lo del carrito; lo pagado ya no se cambia sin deshacer el pago.
  *  - Al terminarla, lo marcado como comprado sube en la despensa; lo no marcado queda en el historial sin comprar.
  */
 class ListaCompraService
 {
-    public function __construct(private readonly DespensaService $despensa, private readonly PrecioService $precios) {}
+    public function __construct(private readonly DespensaService $despensa, private readonly PrecioService $precios, private readonly OpcionesService $opciones) {}
 
     public function abierta(User $user): ?ListaCompra
     {
@@ -51,30 +53,30 @@ class ListaCompraService
     public function agregarFaltantes(ListaCompra $lista, User $user): int
     {
         $this->asegurarAbierta($lista);
-        $yaEstan = $lista->items()->whereNotNull('producto_id')->pluck('producto_id')->all();
-        $faltan = $user->productos()->where('activo', true)->whereNotIn('id', $yaEstan)->get()
-            ->filter(fn (Producto $p) => $this->despensa->falta($p));
-        foreach ($faltan as $producto) {
-            $lista->items()->create(['producto_id' => $producto->id, 'descripcion' => $producto->nombreCompleto(),
-                'cantidad' => $this->despensa->porComprar($producto), 'automatico' => true]);
+        $yaEstan = $lista->items()->whereNotNull('articulo_id')->pluck('articulo_id')->all();
+        $faltan = $user->articulos()->where('activo', true)->whereNotIn('id', $yaEstan)->get()
+            ->filter(fn (Articulo $a) => $this->despensa->falta($a));
+        foreach ($faltan as $articulo) {
+            $lista->items()->create(['articulo_id' => $articulo->id, 'descripcion' => $articulo->nombre,
+                'cantidad' => $this->despensa->porComprar($articulo), 'automatico' => true]);
         }
 
         return $faltan->count();
     }
 
-    /** Un producto del catálogo del hogar (producto_id) o algo anotado (descripcion). */
+    /** Un artículo de la despensa del hogar (articulo_id) o algo anotado (descripcion). */
     public function agregar(ListaCompra $lista, User $user, array $data): ListaCompraItem
     {
         $this->asegurarAbierta($lista);
-        if (! empty($data['producto_id'])) {
-            $producto = $user->productos()->where('activo', true)->find($data['producto_id'])
-                ?? throw ValidationException::withMessages(['producto_id' => 'Elige un producto de tu despensa.']);
-            if ($lista->items()->where('producto_id', $producto->id)->exists()) {
-                throw ValidationException::withMessages(['producto_id' => 'Ese producto ya está en la lista.']);
+        if (! empty($data['articulo_id'])) {
+            $articulo = $user->articulos()->where('activo', true)->find($data['articulo_id'])
+                ?? throw ValidationException::withMessages(['articulo_id' => 'Elige algo de tu despensa.']);
+            if ($lista->items()->where('articulo_id', $articulo->id)->exists()) {
+                throw ValidationException::withMessages(['articulo_id' => "{$articulo->nombre} ya está en la lista."]);
             }
 
-            return $lista->items()->create(['producto_id' => $producto->id, 'descripcion' => $producto->nombreCompleto(),
-                'cantidad' => $data['cantidad'] ?? max(1, $this->despensa->porComprar($producto))]);
+            return $lista->items()->create(['articulo_id' => $articulo->id, 'descripcion' => $articulo->nombre,
+                'cantidad' => $data['cantidad'] ?? max(1, $this->despensa->porComprar($articulo))]);
         }
 
         return $lista->items()->create(['descripcion' => trim($data['descripcion']), 'cantidad' => $data['cantidad'] ?? 1]);
@@ -92,7 +94,7 @@ class ListaCompraService
         return $lista;
     }
 
-    /** Cantidad, precio, «al carrito» o «No había» de una cosa de la lista. */
+    /** Cantidad, precio, la opción que se lleva (producto_id), «al carrito» o «No había» de una cosa de la lista. */
     public function actualizarItem(ListaCompraItem $item, User $user, array $data): ListaCompraItem
     {
         return DB::transaction(function () use ($item, $user, $data) {
@@ -106,18 +108,31 @@ class ListaCompraService
                     throw ValidationException::withMessages(['no_habia' => 'Elige primero en qué tienda estás.']);
                 }
                 $item->fill($data['no_habia']
-                    ? ['no_habia_tienda_id' => $tienda->id, 'no_habia_el' => $this->despensa->hoy($user)->toDateString(), 'comprado' => false, 'tienda_id' => null, 'precio' => null]
+                    ? ['no_habia_tienda_id' => $tienda->id, 'no_habia_el' => $this->despensa->hoy($user)->toDateString(), 'comprado' => false, 'tienda_id' => null, 'precio' => null, 'producto_id' => null]
                     : ['no_habia_tienda_id' => null, 'no_habia_el' => null]);
+            }
+            $opcion = null;
+            if (! empty($data['producto_id'])) {
+                $opcion = $item->articulo?->opciones()->find($data['producto_id'])
+                    ?? throw ValidationException::withMessages(['producto_id' => 'Elige una de las opciones de '.($item->articulo->nombre ?? 'esta cosa').'.']);
             }
             if (array_key_exists('comprado', $data)) {
                 if ($data['comprado'] && ! $item->comprado) {
                     $item->fill(['comprado' => true, 'tienda_id' => $tienda?->id]);
-                    if ($item->precio === null && $tienda && $item->producto && ($ultimo = $this->precios->ultimo($item->producto, $tienda))) {
-                        $item->precio = round($ultimo->porUnidad(), 2); // sugerido: se corrige si el del estante es otro
-                    }
+                    $opcion ??= $this->opcionSugerida($item, $user, $tienda);
                 } elseif (! $data['comprado']) {
-                    $item->fill(['comprado' => false, 'tienda_id' => null, 'precio' => null]);
+                    $item->fill(['comprado' => false, 'tienda_id' => null, 'precio' => null, 'producto_id' => null]);
+                    $opcion = null;
                 }
+            }
+            if ($opcion && $item->comprado && $opcion->id !== $item->producto_id) {
+                $item->producto_id = $opcion->id;
+                $item->setRelation('producto', $opcion);
+                $item->precio = null; // el de la otra opción ya no aplica
+            }
+            if ($item->comprado && $item->precio === null && $tienda && $item->producto && ! array_key_exists('precio', $data)
+                && ($ultimo = $this->precios->ultimo($item->producto, $tienda))) {
+                $item->precio = round($ultimo->porUnidad(), 2); // sugerido: se corrige si el del estante es otro
             }
             if (array_key_exists('cantidad', $data)) {
                 $item->cantidad = $data['cantidad'];
@@ -160,19 +175,19 @@ class ListaCompraService
         $item->delete();
     }
 
-    /** Cierra la lista y sube en la despensa lo comprado. Devuelve cuántos productos subieron. */
+    /** Cierra la lista y sube en la despensa lo comprado. Devuelve cuántos artículos subieron. */
     public function terminar(ListaCompra $lista): int
     {
         return DB::transaction(function () use ($lista) {
             $lista = ListaCompra::whereKey($lista->id)->lockForUpdate()->firstOrFail();
             $this->asegurarAbierta($lista);
-            $comprados = $lista->items()->with('producto')->where('comprado', true)->whereNotNull('producto_id')->get();
+            $comprados = $lista->items()->with('articulo')->where('comprado', true)->whereNotNull('articulo_id')->get();
             foreach ($comprados as $item) {
-                $producto = $item->producto;
-                if ($producto->en_casa === null) {
-                    $this->despensa->ajustar($producto, 'por_acabarse', false); // no se lleva la cuenta: solo deja de faltar
+                $articulo = $item->articulo;
+                if ($articulo->en_casa === null) {
+                    $this->despensa->ajustar($articulo, 'por_acabarse', false); // no se lleva la cuenta: solo deja de faltar
                 } else {
-                    $this->despensa->ajustar($producto, 'cantidad', min(999, $producto->en_casa + $item->cantidad));
+                    $this->despensa->ajustar($articulo, 'cantidad', min(999, $articulo->en_casa + $item->cantidad));
                 }
             }
             $lista->update(['terminada_at' => now()]);
@@ -188,26 +203,37 @@ class ListaCompraService
 
     /**
      * Lo que falta comprar y lo que ya está en el carrito, cada parte con los básicos primero, por categoría y nombre;
-     * lo anotado fuera del catálogo al final.
+     * lo anotado fuera de la despensa al final.
      *
      * @return array{pendientes: Collection<int, ListaCompraItem>, comprados: Collection<int, ListaCompraItem>}
      */
     public function partes(ListaCompra $lista): array
     {
-        $items = $lista->items()->with(['producto.categoria', 'producto', 'tienda', 'noHabiaEn'])->get()->sortBy(fn (ListaCompraItem $i) => $i->producto
-            ? [0, $i->producto->esBasico() ? 0 : 1, $i->producto->categoria->orden, mb_strtolower($i->descripcion)]
+        $items = $lista->items()->with(['articulo.categoria', 'articulo.opciones.articulo', 'producto.articulo', 'tienda', 'noHabiaEn'])->get()->sortBy(fn (ListaCompraItem $i) => $i->articulo
+            ? [0, $i->articulo->esBasico() ? 0 : 1, $i->articulo->categoria->orden, mb_strtolower($i->descripcion)]
             : [1, 0, 0, mb_strtolower($i->descripcion)]);
 
         return ['pendientes' => $items->where('comprado', false)->values(), 'comprados' => $items->where('comprado', true)->values()];
     }
 
-    /** Productos del catálogo que aún no están en la lista (para agregarlos). @return array<int, string> */
+    /** Artículos de la despensa que aún no están en la lista (para agregarlos). @return array<int, string> */
     public function opcionesParaAgregar(ListaCompra $lista, User $user): array
     {
-        $yaEstan = $lista->items()->whereNotNull('producto_id')->pluck('producto_id')->all();
+        $yaEstan = $lista->items()->whereNotNull('articulo_id')->pluck('articulo_id')->all();
 
-        return $user->productos()->where('activo', true)->whereNotIn('id', $yaEstan)->orderBy('nombre')->get()
-            ->mapWithKeys(fn (Producto $p) => [$p->id => $p->nombreCompleto()])->all();
+        return $user->articulos()->where('activo', true)->whereNotIn('id', $yaEstan)->orderBy('nombre')->get()
+            ->mapWithKeys(fn (Articulo $a) => [$a->id => $a->nombre])->all();
+    }
+
+    /** La opción a llevar si no se eligió: la sugerida en la tienda donde se está o, sin precios ahí, la favorita. */
+    private function opcionSugerida(ListaCompraItem $item, User $user, ?Tienda $tienda): ?Producto
+    {
+        if (! $item->articulo) {
+            return null;
+        }
+        $sugerida = $tienda ? $this->opciones->sugerida($item->articulo, $this->despensa->hoy($user), [$tienda->id]) : null;
+
+        return $sugerida['producto'] ?? $item->articulo->opciones()->first();
     }
 
     private function asegurarSinPagar(ListaCompraItem $item): void

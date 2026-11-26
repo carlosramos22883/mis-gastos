@@ -59,10 +59,13 @@ class TarjetaController extends Controller
                 'total' => $dinero($porFacturar->reject(fn ($l) => $l['programada'])->sum('monto') + $saldoAFavor),
                 'lineas' => $porFacturar->map(fn ($l) => ['movimiento_id' => $l['movimiento']->id, 'descripcion' => $l['movimiento']->descripcion,
                     'fecha' => $l['fecha']->toDateString(), 'cuota_numero' => $l['cuota_numero'], 'cuotas' => $l['movimiento']->cuotas, 'monto' => $dinero($l['monto']),
+                    // la cuota contada en el plan del banco (ej. 21 de 36 en una compra registrada a medio plan)
+                    'cuota_plan' => $l['cuota_numero'] ? $l['movimiento']->numeroCuota($l['cuota_numero']) : null, 'plazo' => $l['cuota_numero'] ? $l['movimiento']->plazo() : null,
                     'programada' => $l['programada']])->values(),
             ],
             'movimientos' => MovimientoTarjetaResource::collection($movimientos),
-            'en_cuotas' => $enCuotas->map(fn ($m) => ['movimiento' => new MovimientoTarjetaResource($m), 'cuotas_cobradas' => $m->items_count])->values(),
+            'en_cuotas' => $enCuotas->map(fn ($m) => ['movimiento' => new MovimientoTarjetaResource($m), 'cuotas_cobradas' => $m->items_count,
+                'cuotas_previas' => (int) $m->cuotas_previas, 'plazo' => $m->plazo()])->values(),
             'estados_cuenta' => $tarjeta->estadosCuenta()->with('compromiso')->orderByDesc('fecha_corte')->limit(12)->get()
                 ->map(fn ($e) => ['id' => $e->id, 'fecha_inicio' => $e->fecha_inicio->toDateString(), 'fecha_corte' => $e->fecha_corte->toDateString(),
                     'fecha_limite_pago' => $e->fecha_limite_pago?->toDateString(), 'total' => $dinero($e->total), 'saldo_anterior' => $dinero($e->saldo_anterior), // ≤ 0: saldo a favor del corte anterior

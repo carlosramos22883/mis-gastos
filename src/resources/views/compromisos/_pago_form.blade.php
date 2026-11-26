@@ -10,7 +10,11 @@
     </div>
     <p class="rounded-lg bg-primary-50 px-4 py-3 text-sm text-primary-700 dark:bg-gray-700 dark:text-primary-300">
         <strong>{{ $compromiso->descripcion }}</strong> · Pendiente: <strong>{{ $simbolo }} {{ number_format((float) $compromiso->saldo_pendiente, 2) }}</strong>.
-        Puedes pagarlo completo o hacer un abono.
+        @if ($compromiso->estado === \App\Models\Compromiso::PAGADO)
+            Ya está pagado: registra aquí un pago repetido (por ejemplo, uno que el banco aplicó tarde). Todo el monto queda como saldo a favor en la tarjeta.
+        @else
+            Puedes pagarlo completo o hacer un abono.
+        @endif
     </p>
     <x-floating-select id="origen" label="Pagar desde" :allowEmpty="false" :options="$origenes" :value="$origen" required />
     @if (collect(array_keys($origenes))->contains(fn ($o) => str_starts_with($o, 'tarjeta:')))

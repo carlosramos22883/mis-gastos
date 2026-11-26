@@ -2,27 +2,25 @@
 
 namespace App\Services;
 
+use App\Models\Articulo;
 use App\Models\Producto;
 use App\Models\User;
-use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Storage;
 
 /**
- * Productos de la despensa del hogar.
+ * Opciones de un artículo (productos): marca, presentación, foto, código de barras, precios y ligas en línea.
  *
+ *  - Una opción nueva (o que se pasa a otro artículo) queda al final del orden de preferencia.
  *  - La foto va al disco privado ("local") y solo se sirve a miembros del hogar (ruta productos.foto).
- *  - Lista: básicos primero, luego por categoría y nombre. Los archivados solo se ven con su filtro.
  */
 class ProductoService
 {
     public const DISCO = 'local';
 
-    public function __construct(private readonly DespensaService $despensa) {}
-
-    public function crear(User $user, array $data, ?UploadedFile $foto = null): Producto
+    public function crear(User $user, Articulo $articulo, array $data, ?UploadedFile $foto = null): Producto
     {
-        $producto = $user->productos()->create($data + ['user_id' => $user->id, 'activo' => true]);
+        $producto = $user->productos()->create($data + ['user_id' => $user->id, 'articulo_id' => $articulo->id, 'orden' => $this->siguienteOrden($articulo)]);
         if ($foto) {
             $this->guardarFoto($producto, $foto);
         }
@@ -32,6 +30,9 @@ class ProductoService
 
     public function actualizar(Producto $producto, array $data, ?UploadedFile $foto = null, bool $quitarFoto = false): Producto
     {
+        if (isset($data['articulo_id']) && (int) $data['articulo_id'] !== $producto->articulo_id) {
+            $data['orden'] = $this->siguienteOrden(Articulo::findOrFail($data['articulo_id']));
+        }
         $producto->update($data);
         if ($foto) {
             $this->guardarFoto($producto, $foto);
@@ -49,37 +50,11 @@ class ProductoService
         $producto->delete();
     }
 
-    /**
-     * @param  array{buscar?: ?string, categoria?: ?int, importancia?: ?string, archivados?: bool, faltan?: bool}  $filtros
-     * @return Collection<int, Producto>
-     */
-    public function lista(User $user, array $filtros = []): Collection
+    private function siguienteOrden(Articulo $articulo): int
     {
-        $buscar = mb_strtolower(trim((string) ($filtros['buscar'] ?? '')));
+        $max = Producto::where('articulo_id', $articulo->id)->max('orden');
 
-        return $user->productos()->with('categoria')
-            ->where('activo', ! ($filtros['archivados'] ?? false))
-            ->when($buscar !== '', fn ($q) => $q->where(fn ($q) => $q->whereRaw('LOWER(nombre) LIKE ?', ["%{$buscar}%"])
-                ->orWhereRaw("LOWER(COALESCE(marca, '')) LIKE ?", ["%{$buscar}%"])
-                ->orWhere('codigo_barras', $buscar)))
-            ->when($filtros['categoria'] ?? null, fn ($q, $id) => $q->where('categoria_despensa_id', $id))
-            ->when(isset(Producto::IMPORTANCIAS[$filtros['importancia'] ?? '']), fn ($q) => $q->where('importancia', $filtros['importancia']))
-            ->get()
-            ->when($filtros['faltan'] ?? false, fn ($c) => $c->filter(fn (Producto $p) => $this->despensa->falta($p)))
-            ->sortBy(fn (Producto $p) => [$p->esBasico() ? 0 : 1, $p->categoria->orden, mb_strtolower($p->categoria->nombre), mb_strtolower($p->nombre), mb_strtolower((string) $p->marca)])
-            ->values();
-    }
-
-    /** Cuántos faltan y cuántos vencen pronto (o ya vencieron), de los que se compran. */
-    public function resumen(User $user): array
-    {
-        $productos = $user->productos()->where('activo', true)->get();
-        $hoy = $this->despensa->hoy($user);
-
-        return [
-            'faltan' => $productos->filter(fn (Producto $p) => $this->despensa->falta($p))->count(),
-            'por_vencer' => $productos->filter(fn (Producto $p) => $this->despensa->vencimiento($p, $hoy)['aviso'] ?? false)->count(),
-        ];
+        return $max === null ? 0 : (int) $max + 1;
     }
 
     private function guardarFoto(Producto $producto, UploadedFile $foto): void

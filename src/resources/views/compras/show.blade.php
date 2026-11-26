@@ -45,7 +45,7 @@
                         </p>
                     @endif
                     @unless ($lista->tienda_actual_id)
-                        <p class="mt-2 text-xs text-gray-500 dark:text-gray-400">Al elegirla, lo que eches al carrito queda con esa tienda y con su último precio conocido, y puedes marcar lo que no había.</p>
+                        <p class="mt-2 text-xs text-gray-500 dark:text-gray-400">Al elegirla, lo que eches al carrito queda con esa tienda, con la opción que más conviene ahí y su último precio conocido (puedes cambiar cuál llevaste), y puedes marcar lo que no había.</p>
                     @endunless
                 @else
                     <p class="text-sm text-gray-600 dark:text-gray-300">Para anotar precios y lo que no había, agrega tus tiendas en <a href="{{ route('tiendas.index') }}" class="font-medium text-primary-600 hover:underline dark:text-primary-400">Tiendas</a>.</p>
@@ -81,13 +81,13 @@
                     @csrf
                     <p class="text-sm font-medium text-gray-700 dark:text-gray-200">Agregar de tu despensa</p>
                     @if ($opciones)
-                        <x-floating-select id="producto_id" label="Producto" :options="$opciones" searchable />
+                        <x-floating-select id="articulo_id" label="¿Qué necesitas? (ej. Cereal)" :options="$opciones" searchable />
                         <div class="flex gap-3">
                             <div class="w-28"><x-floating-input id="cantidad" type="number" min="1" max="999" inputmode="numeric" label="Cantidad" /></div>
                             <x-primary-button type="submit" x-bind:disabled="loading">Agregar</x-primary-button>
                         </div>
                     @else
-                        <p class="text-sm text-gray-500 dark:text-gray-400">Todos tus productos ya están en la lista.</p>
+                        <p class="text-sm text-gray-500 dark:text-gray-400">Todo lo de tu despensa ya está en la lista.</p>
                     @endif
                 </form>
                 <form x-data="ajaxForm(async function(data) { await showAlert('success', '¡Listo!', data.message); window.location.reload(); })" @submit.prevent="submit"

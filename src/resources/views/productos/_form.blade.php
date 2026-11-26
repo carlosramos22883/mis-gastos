@@ -4,7 +4,10 @@
     @submit.prevent="submit" method="POST" action="{{ $editing ? route('productos.update', $producto) : route('productos.store') }}" enctype="multipart/form-data" class="space-y-4" novalidate>
     @csrf @if ($editing) @method('PUT') @endif
     <div class="flex items-center justify-between">
-        <h2 class="text-lg font-medium text-gray-900 dark:text-gray-100">{{ $editing ? 'Editar producto' : 'Nuevo producto' }}</h2>
+        <div>
+            <h2 class="text-lg font-medium text-gray-900 dark:text-gray-100">{{ $editing ? 'Editar opción' : 'Nueva opción' }}</h2>
+            <p class="text-sm text-gray-600 dark:text-gray-300">De {{ $articulo->nombre }}: una marca o presentación que aceptas.</p>
+        </div>
         <button type="button" x-on:click="$dispatch('close-modal', 'producto-modal')" class="text-gray-400 hover:text-gray-500" aria-label="Cerrar">
             <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12" /></svg>
         </button>
@@ -21,7 +24,7 @@
             </label>
         </div>
         <div class="space-y-1 text-sm">
-            <p class="text-gray-700 dark:text-gray-300">Toca la cámara para tomarle una foto al producto o elegirla.</p>
+            <p class="text-gray-700 dark:text-gray-300">Toca la cámara para tomarle una foto o elegirla.</p>
             @if ($editing && $producto->foto)
                 <x-checkbox name="quitar_foto" peligro>Quitar foto</x-checkbox>
             @endif
@@ -29,9 +32,10 @@
         </div>
     </div>
 
+    @unless ($editing)<input type="hidden" name="articulo_id" value="{{ $articulo->id }}">@endunless
     <div class="grid gap-4 sm:grid-cols-2">
-        <x-floating-input id="nombre" label="Producto (ej. Atún en trocitos)" maxlength="100" :value="$producto->nombre ?? ''" required />
-        <x-floating-input id="marca" label="Marca (opcional)" maxlength="80" :value="$producto->marca ?? ''" />
+        <x-floating-input id="nombre" label="Nombre (ej. Zucaritas; vacío: {{ $articulo->nombre }})" maxlength="100" :value="$producto->nombre ?? ''" />
+        <x-floating-input id="marca" label="Marca (opcional, ej. Kellogg's)" maxlength="80" :value="$producto->marca ?? ''" />
     </div>
     <div class="grid gap-4 sm:grid-cols-3">
         <x-floating-input id="cantidad" type="text" inputmode="decimal" label="Presentación: cantidad" maxlength="12"
@@ -39,30 +43,10 @@
         <x-floating-select id="unidad" label="Unidad" :options="\App\Models\Producto::UNIDADES" :value="$producto->unidad ?? ''" />
         <x-floating-input id="codigo_barras" type="text" inputmode="numeric" label="Código de barras (opcional)" maxlength="20" :value="$producto->codigo_barras ?? ''" />
     </div>
-    <div class="grid gap-4 sm:grid-cols-3">
-        <x-floating-select id="categoria_despensa_id" label="Categoría" :allowEmpty="false" :options="\App\Models\Catalogos\CategoriaDespensa::opciones($producto->categoria_despensa_id ?? null)"
-            :value="$producto->categoria_despensa_id ?? \App\Models\Catalogos\CategoriaDespensa::predeterminado()" required />
-        <x-floating-select id="importancia" label="Importancia" :allowEmpty="false" :options="\App\Models\Producto::IMPORTANCIAS" :value="$producto->importancia ?? 'basico'" required />
-        <x-floating-select id="duracion" label="Duración" :allowEmpty="false" :options="\App\Models\Producto::DURACIONES" :value="$producto->duracion ?? 'duradero'" required />
-    </div>
-    <div class="grid gap-4 sm:grid-cols-2">
-        <x-floating-input id="en_casa" type="number" min="0" max="999" inputmode="numeric" label="Cuántos hay en casa ahora (opcional)" :value="$producto->en_casa ?? ''" />
-        <div x-data="{ perecedero: {{ ($producto->duracion ?? 'duradero') === 'perecedero' ? 'true' : 'false' }} }" x-init="document.getElementById('duracion').addEventListener('change', (e) => perecedero = e.target.value === 'perecedero')">
-            <div x-show="perecedero" x-cloak>
-                <x-floating-date id="vence_el" label="Vence el (opcional)" :value="isset($producto) ? $producto->vence_el?->toDateString() : ''" :max="now()->addYears(5)" />
-            </div>
-            <p x-show="!perecedero" class="pt-3 text-xs text-gray-500 dark:text-gray-400">Los productos duraderos no llevan fecha de vencimiento.</p>
-        </div>
-    </div>
-    <div class="grid gap-4 sm:grid-cols-2">
-        <x-floating-input id="cantidad_ideal" type="number" min="1" max="999" inputmode="numeric" label="Cuántos tener en casa (opcional)" :value="$producto->cantidad_ideal ?? ''" />
-        <x-floating-input id="avisar_cuando" type="number" min="0" max="999" inputmode="numeric" label="Avisar cuando queden (opcional)" :value="$producto->avisar_cuando ?? ''" />
-    </div>
-    <x-checkbox name="acepta_otra_marca" sinMarcar="0" :checked="$producto->acepta_otra_marca ?? false"
-        ayuda="Al comparar precios se te puede sugerir otra marca si está más barata.">Acepto otra marca si es más barata</x-checkbox>
-    <x-floating-input id="notas" label="Notas (opcional, ej. el de agua, no el de aceite)" maxlength="1000" :value="$producto->notas ?? ''" />
-    @if ($editing)
-        <x-checkbox name="activo" sinMarcar="0" :checked="$producto->activo" ayuda="Desmárcalo si ya no lo compras: sale de la despensa sin perder su historial.">Lo sigo comprando</x-checkbox>
+    <p class="text-xs text-gray-500 dark:text-gray-400">Con la presentación (ej. 3 L o 500 g) comparamos el precio por litro o por gramo entre las opciones. Si te gustan dos tamaños de la misma (Coca-Cola 3 L y 2.5 L), agrégalos como dos opciones.</p>
+    <x-floating-input id="notas" label="Notas (opcional, ej. la de agua, no la de aceite)" maxlength="1000" :value="$producto->notas ?? ''" />
+    @if ($editing && count($articulos) > 1)
+        <x-floating-select id="articulo_id" label="Es una opción de" :allowEmpty="false" :options="$articulos" :value="$producto->articulo_id" required />
     @endif
     <div class="flex justify-end gap-3">
         <x-secondary-button type="button" x-on:click="$dispatch('close-modal', 'producto-modal')">Cancelar</x-secondary-button>

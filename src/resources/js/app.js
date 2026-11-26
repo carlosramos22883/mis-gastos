@@ -1202,6 +1202,37 @@ document.addEventListener('alpine:init', () => {
             if (isConfirmed) await this.cambiar('vence', value || null);
         },
     }));
+
+    // x-data="ordenOpciones({ url, ids })": sube o baja una opción del artículo (la favorita primero) y recarga.
+    Alpine.data('ordenOpciones', ({ url, ids }) => ({
+        ids,
+        enviando: false,
+
+        async mover(i, paso) {
+            const j = i + paso;
+            if (this.enviando || j < 0 || j >= this.ids.length) return;
+            const nuevos = [...this.ids];
+            [nuevos[i], nuevos[j]] = [nuevos[j], nuevos[i]];
+            this.enviando = true;
+            const datos = new FormData();
+            datos.set('_method', 'PUT');
+            nuevos.forEach((id) => datos.append('productos[]', id));
+            try {
+                const respuesta = await fetch(url, { method: 'POST', body: datos, headers: {
+                    'X-Requested-With': 'XMLHttpRequest', 'Accept': 'application/json', 'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]')?.content } });
+                const data = await respuesta.json().catch(() => ({}));
+                if (!respuesta.ok) {
+                    showAlert('error', 'No se pudo guardar', Object.values(data.errors || {})[0]?.[0] || data.message || 'Ocurrió un error.');
+                    return;
+                }
+                window.location.reload();
+            } catch {
+                showAlert('error', 'Sin conexión', 'No se pudo guardar el orden. Revisa tu conexión.');
+            } finally {
+                this.enviando = false;
+            }
+        },
+    }));
 });
 
 // ==========================================

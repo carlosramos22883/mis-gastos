@@ -7,9 +7,11 @@ use App\Http\Controllers\Admin\MonedaController;
 use App\Http\Controllers\Admin\RoleManagementController;
 use App\Http\Controllers\Admin\TipoCuentaController;
 use App\Http\Controllers\Admin\UserManagementController;
+use App\Http\Controllers\ArticuloController;
 use App\Http\Controllers\Auth\VerifyEmailController;
 use App\Http\Controllers\CargoFijoController;
 use App\Http\Controllers\CategoriaPersonalController;
+use App\Http\Controllers\CompraCuotasController;
 use App\Http\Controllers\CompraPagoController;
 use App\Http\Controllers\CompromisoController;
 use App\Http\Controllers\ContactoController;
@@ -107,6 +109,13 @@ Route::middleware('auth')->group(function () {
         ->middlewareFor(['create', 'store'], 'can:tarjetas.create')
         ->middlewareFor(['edit', 'update'], 'can:tarjetas.edit')
         ->middlewareFor('destroy', 'can:tarjetas.delete');
+    // Compras de tarjeta en cuotas: total, pagado, lo que se debe y sus cuotas
+    Route::prefix('compras-en-cuotas')->name('compras-cuotas.')->controller(CompraCuotasController::class)->group(function () {
+        Route::get('/', 'index')->middleware('can:tarjetas.view')->name('index');
+        Route::get('{movimiento}', 'show')->whereNumber('movimiento')->middleware('can:tarjetas.view')->name('show');
+        Route::get('{movimiento}/plan', 'editarPlan')->whereNumber('movimiento')->middleware('can:tarjetas.edit')->name('plan.edit');
+        Route::put('{movimiento}/plan', 'guardarPlan')->whereNumber('movimiento')->middleware('can:tarjetas.edit')->name('plan.update');
+    });
     Route::get('tarjetas-export', [TarjetaCreditoController::class, 'export'])
         ->middleware('can:tarjetas.export')->name('tarjetas.export');
     Route::prefix('tarjetas/{tarjeta}/movimientos')->name('tarjetas.movimientos.')->controller(MovimientoTarjetaController::class)->group(function () {
@@ -131,14 +140,20 @@ Route::middleware('auth')->group(function () {
         Route::get('mora', 'moraForm')->middleware('can:tarjetas.create')->name('mora.create');
         Route::post('mora', 'mora')->middleware('can:tarjetas.create')->name('mora.store');
     });
-    // Despensa: productos que el hogar compra siempre
+    // Despensa: artículos que el hogar compra («Cereal») y sus opciones aceptadas (productos: marca y presentación)
+    Route::resource('articulos', ArticuloController::class)->except('show')
+        ->middlewareFor('index', 'can:despensa.view')
+        ->middlewareFor(['create', 'store'], 'can:despensa.create')
+        ->middlewareFor(['edit', 'update'], 'can:despensa.edit')
+        ->middlewareFor('destroy', 'can:despensa.delete');
+    Route::patch('articulos/{articulo}/despensa', [ArticuloController::class, 'despensa'])->middleware('can:despensa.edit')->name('articulos.despensa');
+    Route::put('articulos/{articulo}/orden', [ArticuloController::class, 'ordenar'])->middleware('can:despensa.edit')->name('articulos.orden');
     Route::resource('productos', ProductoController::class)->except('show')
         ->middlewareFor('index', 'can:despensa.view')
         ->middlewareFor(['create', 'store'], 'can:despensa.create')
         ->middlewareFor(['edit', 'update'], 'can:despensa.edit')
         ->middlewareFor('destroy', 'can:despensa.delete');
     Route::get('productos/{producto}/foto', [ProductoController::class, 'foto'])->middleware('can:despensa.view')->name('productos.foto');
-    Route::patch('productos/{producto}/despensa', [ProductoController::class, 'despensa'])->middleware('can:despensa.edit')->name('productos.despensa');
     Route::get('productos/{producto}/precios', [ProductoController::class, 'precios'])->middleware('can:despensa.view')->name('productos.precios');
     Route::post('productos/{producto}/precios', [ProductoController::class, 'anotarPrecio'])->middleware('can:despensa.edit')->name('productos.precios.store');
     Route::delete('productos/{producto}/precios/{precio}', [ProductoController::class, 'eliminarPrecio'])->middleware('can:despensa.edit')->name('productos.precios.destroy');

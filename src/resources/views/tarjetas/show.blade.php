@@ -91,7 +91,7 @@
                     @endif
                     {{-- Aún no se cobran: los cargos fijos se registran solos y las cuotas entran el día de su cobro --}}
                     @php($proximos = $cargosProximos->map(fn ($c) => ['fecha' => $c->proximo_cobro, 'texto' => $c->descripcion, 'monto' => (float) $c->monto])
-                        ->concat($programadas->map(fn ($l) => ['fecha' => $l['fecha'], 'texto' => 'cuota '.$l['cuota_numero'].' de '.$l['movimiento']->cuotas.' de '.$l['movimiento']->descripcion, 'monto' => $l['monto']]))
+                        ->concat($programadas->map(fn ($l) => ['fecha' => $l['fecha'], 'texto' => 'cuota '.$l['movimiento']->numeroCuota($l['cuota_numero']).' de '.$l['movimiento']->plazo().' de '.$l['movimiento']->descripcion, 'monto' => $l['monto']]))
                         ->sortBy(fn ($p) => $p['fecha']->toDateString()))
                     @if ($proximos->isNotEmpty())
                         <span class="block text-xs text-gray-500 dark:text-gray-400">Antes del corte se cobrará: {{ $proximos->map(fn ($p) => $p['texto'].' el '.$p['fecha']->format('d/m').' ('.$simbolo.' '.number_format($p['monto'], 2).')')->join(', ') }}</span>
@@ -113,7 +113,7 @@
                     <tbody>
                         @forelse ($cobrado->sortByDesc(fn ($l) => $l['fecha']->toDateString().sprintf('%010d', $l['movimiento']->id)) as $linea)
                             @php($m = $linea['movimiento'])
-                            @php($tipoLinea = $linea['cuota_numero'] ? 'Cuota '.$linea['cuota_numero'].' de '.$m->cuotas : \App\Models\MovimientoTarjeta::TIPOS[$m->tipo])
+                            @php($tipoLinea = $linea['cuota_numero'] ? 'Cuota '.$m->numeroCuota($linea['cuota_numero']).' de '.$m->plazo() : \App\Models\MovimientoTarjeta::TIPOS[$m->tipo])
                             <tr class="border-t border-gray-200 dark:border-gray-700" data-movimiento="{{ $m->id }}"
                                 data-orden-fecha="{{ $linea['fecha']->toDateString() }}-{{ sprintf('%010d', $m->id) }}" data-orden-descripcion="{{ $m->descripcion }}" data-orden-tipo="{{ $tipoLinea }}" data-orden-monto="{{ $linea['monto'] }}">
                                 <td class="px-6 py-3 whitespace-nowrap">{{ $linea['fecha']->format('d/m/Y') }}</td>
@@ -150,21 +150,24 @@
 
         @if ($enCuotas->isNotEmpty())
             <section class="rounded-lg bg-white p-6 shadow dark:bg-gray-800">
-                <h2 class="text-base font-semibold text-gray-900 dark:text-gray-100">Compras en cuotas (tasa cero)</h2>
+                <div class="flex flex-wrap items-center justify-between gap-2">
+                    <h2 class="text-base font-semibold text-gray-900 dark:text-gray-100">Compras en cuotas (tasa cero)</h2>
+                    <a href="{{ route('compras-cuotas.index') }}" class="text-sm font-medium text-primary-600 hover:underline dark:text-primary-400">Todas, con lo que debo →</a>
+                </div>
                 <div class="mt-4 space-y-4">
                     @foreach ($enCuotas as $compra)
                         <div>
                             <div class="flex flex-wrap justify-between gap-2 text-sm text-gray-700 dark:text-gray-300">
-                                <span><strong>{{ $compra->descripcion }}</strong> · {{ $simbolo }} {{ number_format((float) $compra->monto, 2) }} en {{ $compra->cuotas }} cuotas de {{ $simbolo }} {{ number_format((float) $compra->monto / $compra->cuotas, 2) }}</span>
+                                <a href="{{ route('compras-cuotas.show', $compra->id) }}" class="hover:underline"><strong>{{ $compra->descripcion }}</strong> · {{ $simbolo }} {{ number_format((float) $compra->monto, 2) }} en {{ $compra->cuotas }} cuotas de {{ $simbolo }} {{ number_format((float) $compra->monto / $compra->cuotas, 2) }}</a>
                                 <span>
-                                    {{ $compra->items_count }} de {{ $compra->cuotas }} facturadas
+                                    {{ $compra->numeroCuota($compra->items_count) }} de {{ $compra->plazo() }} facturadas
                                     @if ($compra->dia_cuota)
                                         <span class="block text-right text-xs text-gray-500 dark:text-gray-400">{{ $compra->dia_cuota === 31 ? 'El último día' : 'El día '.$compra->dia_cuota }} de cada mes · próxima: {{ app(\App\Services\TarjetaService::class)->fechaCuota($compra, $compra->items_count + 1)->format('d/m/Y') }}</span>
                                     @endif
                                 </span>
                             </div>
                             <div class="mt-1 h-2 overflow-hidden rounded-full bg-gray-100 dark:bg-gray-700">
-                                <div class="h-full rounded-full bg-primary-500" style="width: {{ $compra->items_count / $compra->cuotas * 100 }}%"></div>
+                                <div class="h-full rounded-full bg-primary-500" style="width: {{ $compra->numeroCuota($compra->items_count) / $compra->plazo() * 100 }}%"></div>
                             </div>
                         </div>
                     @endforeach

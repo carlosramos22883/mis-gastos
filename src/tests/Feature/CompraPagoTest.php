@@ -59,11 +59,12 @@ class CompraPagoTest extends TestCase
         }
         $compromisos->sincronizar($this->user);
 
-        $atun = $this->user->productos()->create(['nombre' => 'Atún', 'marca' => 'Sardimar', 'categoria_despensa_id' => CategoriaDespensa::where('nombre', 'Enlatados')->value('id'),
+        $articulo = $this->user->articulos()->create(['nombre' => 'Atún', 'categoria_despensa_id' => CategoriaDespensa::where('nombre', 'Enlatados')->value('id'),
             'importancia' => 'basico', 'duracion' => 'duradero', 'cantidad_ideal' => 4, 'avisar_cuando' => 1, 'en_casa' => 0]);
+        $atun = $this->user->productos()->create(['articulo_id' => $articulo->id, 'marca' => 'Sardimar']);
         $this->walmart = $this->user->tiendas()->create(['nombre' => 'Walmart', 'fuente' => 'walmart']);
         $this->lista = ListaCompra::create(['user_id' => $this->user->id, 'nombre' => 'Compras del 30/10/2026', 'tienda_actual_id' => $this->walmart->id]);
-        $this->lista->items()->create(['producto_id' => $atun->id, 'descripcion' => 'Atún Sardimar', 'cantidad' => 4, 'comprado' => true, 'precio' => 1.80, 'tienda_id' => $this->walmart->id]);
+        $this->lista->items()->create(['articulo_id' => $articulo->id, 'producto_id' => $atun->id, 'descripcion' => 'Atún Sardimar', 'cantidad' => 4, 'comprado' => true, 'precio' => 1.80, 'tienda_id' => $this->walmart->id]);
         $this->lista->items()->create(['descripcion' => 'Pan', 'cantidad' => 1, 'comprado' => true]); // sin tienda ni precio
         $this->lista->items()->create(['descripcion' => 'Sardina', 'cantidad' => 2]); // no se echó al carrito
     }

@@ -6,8 +6,11 @@ use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
-/** Una cosa de la lista: un producto del catálogo o algo anotado (producto_id nulo). */
-#[Fillable(['producto_id', 'descripcion', 'cantidad', 'automatico', 'comprado', 'precio', 'tienda_id', 'no_habia_tienda_id', 'no_habia_el', 'compra_pago_id', 'extra'])]
+/**
+ * Una cosa de la lista: un artículo de la despensa («Cereal») o algo anotado (articulo_id nulo). producto_id = la opción
+ * que se llevó (se elige al echarlo al carrito).
+ */
+#[Fillable(['articulo_id', 'producto_id', 'descripcion', 'cantidad', 'automatico', 'comprado', 'precio', 'tienda_id', 'no_habia_tienda_id', 'no_habia_el', 'compra_pago_id', 'extra'])]
 class ListaCompraItem extends Model
 {
     protected $table = 'lista_compra_items';
@@ -44,6 +47,12 @@ class ListaCompraItem extends Model
         return $this->belongsTo(CompraPago::class, 'compra_pago_id');
     }
 
+    public function articulo(): BelongsTo
+    {
+        return $this->belongsTo(Articulo::class);
+    }
+
+    /** La opción que se llevó. */
     public function producto(): BelongsTo
     {
         return $this->belongsTo(Producto::class);

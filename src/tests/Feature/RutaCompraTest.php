@@ -2,12 +2,14 @@
 
 namespace Tests\Feature;
 
+use App\Models\Articulo;
 use App\Models\Catalogos\CategoriaDespensa;
 use App\Models\ListaCompra;
 use App\Models\Precio;
 use App\Models\Producto;
 use App\Models\Tienda;
 use App\Models\User;
+use App\Services\OpcionesService;
 use App\Services\RutaCompraService;
 use Carbon\Carbon;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -44,11 +46,9 @@ class RutaCompraTest extends TestCase
         foreach (['Walmart', 'Súper Selectos', 'PriceSmart'] as $nombre) {
             $this->t[$nombre] = $this->user->tiendas()->create(['nombre' => $nombre]);
         }
-        $categoria = CategoriaDespensa::where('nombre', 'Enlatados')->value('id');
         $this->lista = ListaCompra::create(['user_id' => $this->user->id, 'nombre' => 'Compras']);
         foreach (['Atún' => 4, 'Leche' => 2] as $nombre => $cantidad) {
-            $this->p[$nombre] = $this->user->productos()->create(['nombre' => $nombre, 'categoria_despensa_id' => $categoria, 'importancia' => 'basico', 'duracion' => 'duradero']);
-            $this->lista->items()->create(['producto_id' => $this->p[$nombre]->id, 'descripcion' => $nombre, 'cantidad' => $cantidad]);
+            $this->p[$nombre] = $this->opcion($this->articulo($nombre, $cantidad), []);
         }
         $this->precio('Atún', 'Walmart', 1.90);
         $this->precio('Atún', 'Súper Selectos', 1.80);
@@ -61,6 +61,22 @@ class RutaCompraTest extends TestCase
     {
         Carbon::setTestNow();
         parent::tearDown();
+    }
+
+    /** Un artículo de la despensa en la lista. */
+    private function articulo(string $nombre, int $cantidad, ?int $margen = null): Articulo
+    {
+        $articulo = $this->user->articulos()->create(['nombre' => $nombre, 'categoria_despensa_id' => CategoriaDespensa::where('nombre', 'Enlatados')->value('id'),
+            'importancia' => 'basico', 'duracion' => 'duradero', 'margen' => $margen]);
+        $this->lista->items()->create(['articulo_id' => $articulo->id, 'descripcion' => $nombre, 'cantidad' => $cantidad]);
+
+        return $articulo;
+    }
+
+    /** Una opción aceptada del artículo (al final del orden). */
+    private function opcion(Articulo $articulo, array $datos): Producto
+    {
+        return $this->user->productos()->create($datos + ['articulo_id' => $articulo->id, 'orden' => $articulo->opciones()->count()]);
     }
 
     private function precio(string $producto, string $tienda, float $precio, int $unidades = 1, string $fecha = '2026-11-18'): void
@@ -108,9 +124,7 @@ class RutaCompraTest extends TestCase
 
     public function test_cubrir_mas_cosas_va_antes_que_el_precio_y_avisa_lo_viejo(): void
     {
-        $arroz = $this->user->productos()->create(['nombre' => 'Arroz', 'categoria_despensa_id' => $this->p['Atún']->categoria_despensa_id, 'importancia' => 'basico', 'duracion' => 'duradero']);
-        $this->p['Arroz'] = $arroz;
-        $this->lista->items()->create(['producto_id' => $arroz->id, 'descripcion' => 'Arroz', 'cantidad' => 1]);
+        $this->p['Arroz'] = $this->opcion($this->articulo('Arroz', 1), []);
         $this->precio('Arroz', 'PriceSmart', 3.00, 1, '2026-10-30'); // solo PriceSmart lo tiene, y hace 19 días
 
         // Aunque ir a 2 tiendas cueste $5, es la única forma de tener todo
@@ -118,6 +132,32 @@ class RutaCompraTest extends TestCase
         $this->assertSame(['PriceSmart' => ['Atún', 'Arroz'], 'Walmart' => ['Leche']], $this->paradas(5.00));
         $this->assertSame([[], 1, null], [$r['plan']['sin_cubrir'], $r['viejos'], $r['ahorro']]); // una sola tienda no lo cubre todo: no se compara
         $this->get(route('compras.ruta', [$this->lista, 'costo' => '5']))->assertSee('más de 7 días')->assertSee('Ninguna tienda tiene precio de todo');
+    }
+
+    public function test_cada_cosa_lleva_la_opcion_que_conviene_entre_las_tiendas_elegidas(): void
+    {
+        Precio::query()->delete();
+        $this->lista->items()->delete();
+        // Cereal: Zucaritas (la favorita) 860 g, Choco Krispis 500 g. Se compara por gramo.
+        $cereal = $this->articulo('Cereal', 1);
+        $this->p['Zucaritas'] = $this->opcion($cereal, ['nombre' => 'Zucaritas', 'cantidad' => 860, 'unidad' => 'g']);
+        $this->p['Choco'] = $this->opcion($cereal, ['nombre' => 'Choco Krispis', 'cantidad' => 500, 'unidad' => 'g']);
+        $this->precio('Zucaritas', 'Walmart', 5.16);          // $0.60 por 100 g
+        $this->precio('Choco', 'Súper Selectos', 2.75);       // $0.55 por 100 g: la más barata
+        $this->precio('Choco', 'Walmart', 3.25);              // $0.65 por 100 g
+
+        $r = app(RutaCompraService::class)->calcular($this->lista, $this->user, 0);
+        $linea = $r['plan']['tiendas'][0]['items'][0];
+        $this->assertSame(['Súper Selectos', 'Choco Krispis · 500 g', 2.75, '$0.55 por 100 g'], [$r['plan']['tiendas'][0]['tienda']->nombre, $linea['opcion'], $linea['por_unidad'], $linea['por_medida']]);
+
+        // Estando en Walmart, ahí conviene Zucaritas ($0.60 contra $0.65 por 100 g)
+        $this->assertSame('Zucaritas', app(OpcionesService::class)->sugerida($cereal, Carbon::now(), [$this->t['Walmart']->id])['producto']->nombre);
+
+        // Con margen de 10 %, la favorita gana aunque cueste un poco más ($0.60 contra $0.55: 9 % más)
+        $cereal->update(['margen' => 10]);
+        $r = app(RutaCompraService::class)->calcular($this->lista, $this->user, 0);
+        $this->assertSame(['Walmart', 'Zucaritas · 860 g'], [$r['plan']['tiendas'][0]['tienda']->nombre, $r['plan']['tiendas'][0]['items'][0]['opcion']]);
+        $this->get(route('compras.ruta', $this->lista))->assertOk()->assertSee('Lleva: Zucaritas · 860 g')->assertSee('$0.60 por 100 g');
     }
 
     public function test_sin_precios_y_hogar(): void

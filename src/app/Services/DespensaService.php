@@ -2,14 +2,14 @@
 
 namespace App\Services;
 
-use App\Models\Producto;
+use App\Models\Articulo;
 use App\Models\User;
 use Carbon\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
 /**
- * Lo que hay en casa de cada producto.
+ * Lo que hay en casa de cada artículo (no de cada opción: «se acabó el cereal»).
  *
  *  - Falta (pasa a la lista de compras): «se está acabando», o se lleva la cuenta y quedan 0 o lo del aviso o menos.
  *  - Al subir la cantidad (se compró) se quita «se está acabando». Al llegar a 0 se borra el vencimiento.
@@ -22,10 +22,10 @@ class DespensaService
     /** Días antes del vencimiento en que se avisa. */
     public const DIAS_AVISO_VENCE = 3;
 
-    public function ajustar(Producto $producto, string $accion, mixed $valor = null): Producto
+    public function ajustar(Articulo $articulo, string $accion, mixed $valor = null): Articulo
     {
-        return DB::transaction(function () use ($producto, $accion, $valor) {
-            $p = Producto::whereKey($producto->id)->lockForUpdate()->firstOrFail();
+        return DB::transaction(function () use ($articulo, $accion, $valor) {
+            $p = Articulo::whereKey($articulo->id)->lockForUpdate()->firstOrFail();
             $antes = $p->en_casa;
 
             match ($accion) {
@@ -50,26 +50,26 @@ class DespensaService
         });
     }
 
-    public function falta(Producto $producto): bool
+    public function falta(Articulo $articulo): bool
     {
-        if (! $producto->activo) {
+        if (! $articulo->activo) {
             return false;
         }
-        if ($producto->por_acabarse || $producto->en_casa === 0) {
+        if ($articulo->por_acabarse || $articulo->en_casa === 0) {
             return true;
         }
 
-        return $producto->en_casa !== null && $producto->avisar_cuando !== null && $producto->en_casa <= $producto->avisar_cuando;
+        return $articulo->en_casa !== null && $articulo->avisar_cuando !== null && $articulo->en_casa <= $articulo->avisar_cuando;
     }
 
     /** Cuántos comprar para llegar a la cantidad ideal (al menos 1 si falta). */
-    public function porComprar(Producto $producto): int
+    public function porComprar(Articulo $articulo): int
     {
-        if (! $this->falta($producto)) {
+        if (! $this->falta($articulo)) {
             return 0;
         }
 
-        return max(1, (int) $producto->cantidad_ideal - (int) $producto->en_casa);
+        return max(1, (int) $articulo->cantidad_ideal - (int) $articulo->en_casa);
     }
 
     /**
@@ -77,14 +77,14 @@ class DespensaService
      *
      * @return array{dias: int, texto: string, aviso: bool}|null
      */
-    public function vencimiento(Producto $producto, Carbon $hoy): ?array
+    public function vencimiento(Articulo $articulo, Carbon $hoy): ?array
     {
-        if ($producto->duracion !== 'perecedero' || ! $producto->vence_el || $producto->en_casa === 0) {
+        if ($articulo->duracion !== 'perecedero' || ! $articulo->vence_el || $articulo->en_casa === 0) {
             return null;
         }
-        $dias = (int) $hoy->copy()->startOfDay()->diffInDays(Carbon::parse($producto->vence_el->toDateString())->startOfDay(), false);
+        $dias = (int) $hoy->copy()->startOfDay()->diffInDays(Carbon::parse($articulo->vence_el->toDateString())->startOfDay(), false);
         $texto = match (true) {
-            $dias < 0 => 'Venció el '.$producto->vence_el->format('d/m'),
+            $dias < 0 => 'Venció el '.$articulo->vence_el->format('d/m'),
             $dias === 0 => 'Vence hoy',
             $dias === 1 => 'Vence mañana',
             default => "Vence en {$dias} días",
@@ -94,15 +94,15 @@ class DespensaService
     }
 
     /** Estado para la pantalla y la API después de un cambio. */
-    public function estado(Producto $producto, Carbon $hoy): array
+    public function estado(Articulo $articulo, Carbon $hoy): array
     {
         return [
-            'en_casa' => $producto->en_casa,
-            'por_acabarse' => $producto->por_acabarse,
-            'vence_el' => $producto->vence_el?->toDateString(),
-            'vencimiento' => $this->vencimiento($producto, $hoy),
-            'falta' => $this->falta($producto),
-            'por_comprar' => $this->porComprar($producto),
+            'en_casa' => $articulo->en_casa,
+            'por_acabarse' => $articulo->por_acabarse,
+            'vence_el' => $articulo->vence_el?->toDateString(),
+            'vencimiento' => $this->vencimiento($articulo, $hoy),
+            'falta' => $this->falta($articulo),
+            'por_comprar' => $this->porComprar($articulo),
         ];
     }
 
@@ -111,10 +111,10 @@ class DespensaService
         return Carbon::parse(Carbon::now($user->zona_horaria ?: config('app.timezone'))->toDateString());
     }
 
-    private function fechaVence(Producto $producto, mixed $valor): ?Carbon
+    private function fechaVence(Articulo $articulo, mixed $valor): ?Carbon
     {
-        if ($producto->duracion !== 'perecedero') {
-            throw ValidationException::withMessages(['valor' => 'Solo los productos perecederos llevan fecha de vencimiento.']);
+        if ($articulo->duracion !== 'perecedero') {
+            throw ValidationException::withMessages(['valor' => 'Solo los artículos perecederos llevan fecha de vencimiento.']);
         }
 
         return $valor ? Carbon::parse($valor) : null;

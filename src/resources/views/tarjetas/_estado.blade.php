@@ -27,7 +27,7 @@
                     <tr class="border-b border-gray-100 dark:border-gray-700" data-movimiento="{{ $item->movimiento_tarjeta_id }}"
                         data-orden-fecha="{{ $item->movimiento->fecha->toDateString() }}-{{ sprintf('%010d', $item->id) }}" data-orden-descripcion="{{ $item->movimiento->descripcion }}" data-orden-monto="{{ (float) $item->monto }}">
                         <td class="px-4 py-2 whitespace-nowrap">{{ $item->movimiento->fecha->format('d/m/Y') }}</td>
-                        <td class="px-4 py-2">{{ $item->movimiento->descripcion }}@if ($item->cuota_numero)<span class="ml-1 text-xs text-gray-400">cuota {{ $item->cuota_numero }} de {{ $item->movimiento->cuotas }}</span>@endif</td>
+                        <td class="px-4 py-2">{{ $item->movimiento->descripcion }}@if ($item->cuota_numero)<span class="ml-1 text-xs text-gray-400">cuota {{ $item->movimiento->numeroCuota($item->cuota_numero) }} de {{ $item->movimiento->plazo() }}</span>@endif</td>
                         <td class="px-4 py-2 text-right whitespace-nowrap">{{ $simbolo }} {{ number_format((float) $item->monto, 2) }}</td>
                         <td class="w-px px-2 py-2">
                             <div class="flex justify-end gap-1">

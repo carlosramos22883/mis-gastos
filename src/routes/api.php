@@ -2,11 +2,13 @@
 
 use App\Http\Controllers\Api\Admin\RoleController;
 use App\Http\Controllers\Api\Admin\UserController;
+use App\Http\Controllers\Api\ArticuloController;
 use App\Http\Controllers\Api\AuthController;
 use App\Http\Controllers\Api\CargoFijoController;
 use App\Http\Controllers\Api\CatalogoController;
 use App\Http\Controllers\Api\CategoriaController;
 use App\Http\Controllers\Api\CompraController;
+use App\Http\Controllers\Api\CompraCuotasController;
 use App\Http\Controllers\Api\CompromisoController;
 use App\Http\Controllers\Api\ContactoController;
 use App\Http\Controllers\Api\CuentaController;
@@ -53,14 +55,20 @@ Route::middleware('auth:sanctum')->group(function () {
 
         // Despensa y compras
         Route::get('productos/codigo/{codigo}', [ProductoController::class, 'porCodigo'])->middleware('can:despensa.view')->name('productos.codigo');
-        Route::apiResource('productos', ProductoController::class)
+        Route::apiResource('articulos', ArticuloController::class)
             ->middlewareFor(['index', 'show'], 'can:despensa.view')
+            ->middlewareFor('store', 'can:despensa.create')
+            ->middlewareFor('update', 'can:despensa.edit')
+            ->middlewareFor('destroy', 'can:despensa.delete');
+        Route::patch('articulos/{articulo}/despensa', [ArticuloController::class, 'despensa'])->middleware('can:despensa.edit')->name('articulos.despensa');
+        Route::put('articulos/{articulo}/orden', [ArticuloController::class, 'ordenar'])->middleware('can:despensa.edit')->name('articulos.orden');
+        Route::apiResource('productos', ProductoController::class)->except('index')
+            ->middlewareFor('show', 'can:despensa.view')
             ->middlewareFor('store', 'can:despensa.create')
             ->middlewareFor('update', 'can:despensa.edit')
             ->middlewareFor('destroy', 'can:despensa.delete');
         Route::controller(ProductoController::class)->prefix('productos/{producto}')->name('productos.')->group(function () {
             Route::get('foto', 'foto')->middleware('can:despensa.view')->name('foto');
-            Route::patch('despensa', 'despensa')->middleware('can:despensa.edit')->name('despensa');
             Route::post('precios', 'anotarPrecio')->middleware('can:despensa.edit')->name('precios.store');
             Route::delete('precios/{precio}', 'eliminarPrecio')->middleware('can:despensa.edit')->name('precios.destroy');
             Route::get('en-linea/{fuente}', 'buscarEnLinea')->whereIn('fuente', ['walmart', 'donjuan', 'selectos'])->middleware('can:despensa.edit')->name('en-linea.buscar');
@@ -183,6 +191,13 @@ Route::middleware('auth:sanctum')->group(function () {
             Route::get('opciones', 'opciones')->middleware('can:cuentas.view')->name('opciones');
             Route::post('/', 'store')->middleware('can:cuentas.create')->name('store');
             Route::delete('{transferencia}', 'destroy')->middleware('can:cuentas.delete')->name('destroy');
+        });
+
+        // Compras de tarjeta en cuotas: total, pagado, lo que se debe y sus cuotas
+        Route::prefix('compras-en-cuotas')->name('compras-cuotas.')->controller(CompraCuotasController::class)->group(function () {
+            Route::get('/', 'index')->middleware('can:tarjetas.view')->name('index');
+            Route::get('{movimiento}', 'show')->whereNumber('movimiento')->middleware('can:tarjetas.view')->name('show');
+            Route::put('{movimiento}/plan', 'plan')->whereNumber('movimiento')->middleware('can:tarjetas.edit')->name('plan');
         });
 
         // Tarjetas de crédito, con sus movimientos

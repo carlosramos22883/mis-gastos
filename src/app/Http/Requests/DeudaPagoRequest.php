@@ -38,6 +38,15 @@ class DeudaPagoRequest extends FormRequest
             'monto' => ['required', 'numeric', 'gt:0', 'regex:/^\d+(?:\.\d{1,2})?$/'],
             'fecha' => $fecha,
             'destino' => ['required', 'string', 'regex:/^(efectivo|cuenta:\d+|ninguno)$/'],
+            // Lo que sobra después de lo vencido, en una deuda en cuotas: a las últimas cuotas (adelanto) o a las próximas
+            'sobrante' => ['nullable', Rule::in(['ultimas', 'proximas'])],
+            // Repartido a mano: cuánto va a cada deuda (en cuotas, "adelanto" lo aplica desde la última)
+            'reparto' => ['nullable', 'array', 'max:100'],
+            'reparto.*.deuda_id' => ['required', 'integer', Rule::exists('deudas', 'id')->where('contacto_id', $this->route('contacto')?->id)],
+            'reparto.*.monto' => ['required', 'numeric', 'min:0', 'regex:/^\d+(?:\.\d{1,2})?$/'],
+            'reparto.*.adelanto' => ['nullable', 'boolean'],
+            // Lo que sobra después de pagar: un regalo (se queda en el ingreso) o saldo a su favor
+            'resto' => ['nullable', Rule::in(['regalo', 'a_favor'])],
             'deuda_id' => ['nullable', 'integer', Rule::exists('deudas', 'id')->where('contacto_id', $this->route('contacto')?->id)],
             'comentario' => ['nullable', 'string', 'max:1000'],
         ];

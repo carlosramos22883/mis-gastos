@@ -116,6 +116,11 @@ class User extends Authenticatable implements MustVerifyEmail
         return $this->hasMany(Contacto::class, 'hogar_id', 'hogar_id');
     }
 
+    public function articulos(): HasMany
+    {
+        return $this->hasMany(Articulo::class, 'hogar_id', 'hogar_id');
+    }
+
     public function productos(): HasMany
     {
         return $this->hasMany(Producto::class, 'hogar_id', 'hogar_id');
