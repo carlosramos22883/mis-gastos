@@ -239,6 +239,7 @@ Ejemplo: disponible $1,000, compra TV $600 en 6 cuotas → disponible $400 y 6 c
 **Lógica:** `TarjetaService`.
 
 - **Deuda** = estado de cuenta pendiente al registrarla + compras, avances y cargos − créditos − lo pagado en sus compromisos. **Disponible** = límite − deuda (se recupera solo al pagar)
+- **Abonar sin estado de cuenta pendiente** (botón «Abonar» en la tarjeta o «Transferir» con destino «Tarjeta X (abono)»): transferencia desde efectivo o una cuenta hacia la tarjeta (`destino_tarjeta_id`). Sale del origen sin ser gasto, deja un crédito «Abono desde …» (categoría «Pago de tarjeta») que sube el disponible y baja el próximo corte, y aparece en «Pagos realizados». Se elimina desde su transferencia mientras no entre en un corte. No se abona una tarjeta con otra (eso es pagar su estado de cuenta)
 - **Registro:** se pide el disponible de hoy y, si existe, el estado de cuenta pendiente (monto y fecha límite) → compromiso. Lo usado sin facturar entra en el próximo corte
 - **Movimientos:** compra (de contado o **en cuotas a tasa cero**: descuenta el total y factura una cuota por corte; la última absorbe los centavos), cargo (intereses, seguro, comisión), crédito (devolución o promoción). Solo se editan mientras no se facturen
 - **Avance** (tarjeta → Chivo/efectivo): transferencia con la tarjeta como origen
@@ -531,7 +532,7 @@ Registro de cada corte: fecha, efectivo, monto de cada cuenta, disponible de cad
 | `/api/ingresos` (fuentes CRUD, detalle con pagos), `GET /api/ingresos/{id}/propuesta`, `POST /api/ingresos/{id}/recibos`, `DELETE /api/recibos/{id}` | ✅ |
 | `GET /api/dashboard` (resumen de inicio; `tope` con `comprometido`, `presupuestado`, `sin_asignar`, `fuera` —con `movimientos` y `pendientes`— y `fuera_total`; `prestamos_ciclo`; `avances_ciclo` con `total`) | ✅ (15/11/2026) |
 | `/api/cuentas` (lista con saldo, detalle por ciclo con resumen y movimientos, CRUD), `POST/PUT/DELETE /api/cuentas/{id}/movimientos/{mov}` | ✅ |
-| `GET /api/transferencias/opciones`, `POST /api/transferencias` (origen tarjeta = avance), `DELETE /api/transferencias/{id}` | ✅ |
+| `GET /api/transferencias/opciones`, `POST /api/transferencias` (origen tarjeta = avance; destino tarjeta = abono, 09/12/2026), `DELETE /api/transferencias/{id}` | ✅ |
 | `/api/tarjetas` (lista con deuda, disponible, próximo corte y pago; detalle con lo que entra al corte, cuotas, estados de cuenta y costo de no pagar; CRUD), `POST/PUT/DELETE /api/tarjetas/{id}/movimientos/{mov}` | ✅ |
 | `/api/eventos` (CRUD, opciones, imagen PNG, cobrar a un participante, marcar o quitar "ya pagó") | ✅ (30/10/2026) |
 | Documentación Swagger: `/api/documentation` | ✅ |
@@ -545,7 +546,7 @@ Registro de cada corte: fecha, efectivo, monto de cada cuenta, disponible de cad
 | Efectivo: ciclos anterior/siguiente, resumen, filtro, registrar/editar/eliminar con categoría, "¿quién?" y "¿con quién?" | ✅ |
 | Compromisos: filtros por período y estado, detalle, pagar desde efectivo/cuenta/otra tarjeta, cancelar pago o serie | ✅ |
 | Cuentas: lista con logo y saldo, detalle por ciclo, registrar/editar/eliminar movimientos, eliminar transferencias | ✅ |
-| Transferencias desde Efectivo, Cuentas y Tarjetas (avance) | ✅ |
+| Transferencias desde Efectivo, Cuentas y Tarjetas (avance) | ✅ (09/12/2026: abono hacia una tarjeta, botón en su detalle) |
 | Tarjetas: lista con su color, detalle (por pagar con costo de no pagar, próximo corte, sin facturar, cuotas, estados de cuenta), compras en cuotas, cargos y créditos | ✅ |
 | Contactos: lista con búsqueda y "nos deben", foto privada, crear/editar, prestar o anotar deudas, registrar y eliminar cobros | ✅ |
 | Compras en cuotas (lista con lo que debo, detalle con cada cuota, datos del plan) y deudas en cuotas en la ficha del contacto (vencido, cuotas, adelanto o próximas al registrar un pago) | ✅ (26/11/2026) |
@@ -570,7 +571,7 @@ SwiftUI + `@Observable`; cliente propio `API` (snake_case ↔ camelCase, token d
 | Efectivo por ciclo: registrar, editar, eliminar; movimientos ligados con candado | ✅ |
 | Compromisos: lista por período y estado, pagar (efectivo, cuenta u otra tarjeta), crear (único o recurrente), editar un pago, editar la serie, cancelar | ✅ |
 | Cuentas: saldo, ciclo, resumen, movimientos (registrar/editar/eliminar), transferir y eliminar transferencias | ✅ |
-| Tarjetas: orden (se recuerda), foto del titular, por pagar con costo de no pagar, próximo corte, sin facturar (compra, cargo, crédito, cuotas), cuotas, cargos fijos, pagos, estados de cuenta, avances | ✅ |
+| Tarjetas: orden (se recuerda), foto del titular, por pagar con costo de no pagar, próximo corte, sin facturar (compra, cargo, crédito, cuotas), cuotas, cargos fijos, pagos, estados de cuenta, avances | ✅ (09/12/2026: abonar sin estado de cuenta, en el menú de la tarjeta) |
 | Contactos: buscar, "nos deben", ficha con deudas y pagos, prestar/anotar, nos pagó (a una deuda o de la más antigua), foto (recorte 512 px), crear y editar | ✅ |
 | Compras en cuotas (lista con lo que debo, detalle con cada cuota, datos del plan) y deudas en cuotas en la ficha del contacto (vencido, cuotas, adelanto o próximas al registrar un pago) | ✅ (26/11/2026) |
 | Préstamos: resumen, logo o foto del contacto, detalle, registrar y eliminar el último pago, simulador "¿Y si…?" | ✅ |

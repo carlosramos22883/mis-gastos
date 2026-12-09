@@ -12,12 +12,12 @@ use App\Services\TransferenciaService;
 use Illuminate\Http\Request;
 use OpenApi\Attributes as OA;
 
-#[OA\Tag(name: 'Transferencias', description: 'Mover dinero entre efectivo y cuentas; desde una tarjeta es un avance')]
+#[OA\Tag(name: 'Transferencias', description: 'Mover dinero entre efectivo y cuentas; desde una tarjeta es un avance; hacia una tarjeta, un abono')]
 class TransferenciaController extends Controller
 {
     public function __construct(private readonly TransferenciaService $transferencias) {}
 
-    #[OA\Get(path: '/api/transferencias/opciones', summary: 'Orígenes y destinos posibles', description: 'origen: "efectivo" | "cuenta:{id}" | "tarjeta:{id}" (avance) · destino: "efectivo" | "cuenta:{id}"', tags: ['Transferencias'], security: [['bearerAuth' => []]],
+    #[OA\Get(path: '/api/transferencias/opciones', summary: 'Orígenes y destinos posibles', description: 'origen: "efectivo" | "cuenta:{id}" | "tarjeta:{id}" (avance) · destino: "efectivo" | "cuenta:{id}" | "tarjeta:{id}" (abono: sube el disponible sin estado de cuenta pendiente; saldo = disponible)', tags: ['Transferencias'], security: [['bearerAuth' => []]],
         responses: [new OA\Response(response: 200, description: 'origenes y destinos: [{valor, nombre, saldo}]')])]
     public function opciones(Request $request)
     {
@@ -32,10 +32,13 @@ class TransferenciaController extends Controller
         $avances = $user->tarjetasCredito()->where('activo', true)->where('permite_avances', true)->orderBy('nombre')->get()
             ->map(fn ($t) => ['valor' => 'tarjeta:'.$t->id, 'nombre' => "Tarjeta {$t->nombre} (avance)", 'saldo' => $dinero($tarjetas->disponible($t))]);
 
-        return response()->json(['data' => ['origenes' => $destinos->concat($avances)->values(), 'destinos' => $destinos->values()]]);
+        $abonos = ! $user->can('tarjetas.create') ? collect() : $user->tarjetasCredito()->where('activo', true)->orderBy('nombre')->get()
+            ->map(fn ($t) => ['valor' => 'tarjeta:'.$t->id, 'nombre' => "Tarjeta {$t->nombre} (abono)", 'saldo' => $dinero($tarjetas->disponible($t))]);
+
+        return response()->json(['data' => ['origenes' => $destinos->concat($avances)->values(), 'destinos' => $destinos->concat($abonos)->values()]]);
     }
 
-    #[OA\Post(path: '/api/transferencias', summary: 'Registrar transferencia o avance', tags: ['Transferencias'], security: [['bearerAuth' => []]],
+    #[OA\Post(path: '/api/transferencias', summary: 'Registrar transferencia, avance o abono a una tarjeta', tags: ['Transferencias'], security: [['bearerAuth' => []]],
         responses: [new OA\Response(response: 201, description: 'Registrada'), new OA\Response(response: 422, description: 'Validación (ej. saldo insuficiente)')])]
     public function store(TransferenciaRequest $request)
     {

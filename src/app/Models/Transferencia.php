@@ -10,10 +10,11 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\HasOne;
 
 /**
- * Movimiento de dinero entre efectivo, cuentas y tarjetas (avance). Crea sus dos movimientos
- * (salida y entrada) y al eliminarse se borran en cascada.
+ * Movimiento de dinero entre efectivo, cuentas y tarjetas: desde una tarjeta es un avance; hacia una tarjeta, un abono
+ * (sube su disponible sin estado de cuenta pendiente). Crea sus dos movimientos (salida y entrada) y al eliminarse se
+ * borran en cascada.
  */
-#[Fillable(['user_id', 'origen_tipo', 'origen_cuenta_id', 'origen_tarjeta_id', 'destino_tipo', 'destino_cuenta_id', 'descripcion', 'monto', 'fecha'])]
+#[Fillable(['user_id', 'origen_tipo', 'origen_cuenta_id', 'origen_tarjeta_id', 'destino_tipo', 'destino_cuenta_id', 'destino_tarjeta_id', 'descripcion', 'monto', 'fecha'])]
 class Transferencia extends Model
 {
     use PerteneceAHogar;
@@ -45,6 +46,17 @@ class Transferencia extends Model
         return $this->belongsTo(Cuenta::class, 'destino_cuenta_id');
     }
 
+    public function destinoTarjeta(): BelongsTo
+    {
+        return $this->belongsTo(TarjetaCredito::class, 'destino_tarjeta_id');
+    }
+
+    /** El crédito que un abono deja en la tarjeta destino. */
+    public function abonoTarjeta(): HasOne
+    {
+        return $this->hasOne(MovimientoTarjeta::class)->where('tipo', 'credito');
+    }
+
     public function movimientosCuenta(): HasMany
     {
         return $this->hasMany(MovimientoCuenta::class);
@@ -66,6 +78,10 @@ class Transferencia extends Model
 
     public function nombreDestino(): string
     {
-        return $this->destino_tipo === 'cuenta' ? ($this->destinoCuenta?->nombre ?? 'Cuenta') : 'Efectivo';
+        return match ($this->destino_tipo) {
+            'cuenta' => $this->destinoCuenta?->nombre ?? 'Cuenta',
+            'tarjeta' => 'Tarjeta '.($this->destinoTarjeta?->nombre ?? ''),
+            default => 'Efectivo',
+        };
     }
 }

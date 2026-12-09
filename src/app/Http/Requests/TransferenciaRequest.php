@@ -31,7 +31,7 @@ class TransferenciaRequest extends FormRequest
         return [
             'user_id' => $this->reglaMiembro(),
             'origen' => ['required', 'string', 'regex:/^(efectivo|cuenta:\d+|tarjeta:\d+)$/'],
-            'destino' => ['required', 'string', 'regex:/^(efectivo|cuenta:\d+)$/', 'different:origen'],
+            'destino' => ['required', 'string', 'regex:/^(efectivo|cuenta:\d+|tarjeta:\d+)$/', 'different:origen'],
             'monto' => ['required', 'numeric', 'gt:0', 'regex:/^\d+(?:\.\d{1,2})?$/'],
             'fecha' => ['required', 'date_format:Y-m-d', 'after_or_equal:'.$inicio->toDateString(), 'before_or_equal:'.$limite],
             'descripcion' => ['nullable', 'string', 'max:255'],

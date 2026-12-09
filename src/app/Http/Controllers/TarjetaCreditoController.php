@@ -79,7 +79,7 @@ class TarjetaCreditoController extends Controller
             'tarjeta' => $tarjeta,
             'porFacturar' => $this->tarjetas->porFacturar($tarjeta),
             'saldoAFavor' => $this->tarjetas->saldoAFavor($tarjeta),
-            'movimientos' => $tarjeta->movimientos()->with('categoria', 'contacto', 'transferencia.destinoCuenta')->withCount('items')
+            'movimientos' => $tarjeta->movimientos()->with('categoria', 'contacto', 'transferencia.destinoCuenta', 'transferencia.origenCuenta', 'transferencia.destinoTarjeta')->withCount('items')
                 ->whereDate('fecha', '>=', $this->tarjetas->inicioPeriodoAbierto($tarjeta)->toDateString())
                 ->orderByDesc('fecha')->orderByDesc('id')->get(),
             'enCuotas' => $tarjeta->movimientos()->where('tipo', 'compra')->where('cuotas', '>', 1)->withCount('items')->get()
@@ -89,6 +89,8 @@ class TarjetaCreditoController extends Controller
             'porPagar' => $tarjeta->compromisos()->where('estado', 'pendiente')->orderBy('fecha_esperada')->get()
                 ->map(fn ($c) => ['compromiso' => $c, 'costo' => $this->tarjetas->costoDeNoPagar($tarjeta, $c)]),
             'pagos' => $this->tarjetas->pagos($tarjeta),
+            // "Abonar" propone pagar desde la primera cuenta activa (o el efectivo si no hay)
+            'origenAbono' => ($cuenta = $request->user()->cuentas()->where('activo', true)->orderBy('nombre')->value('id')) ? 'cuenta:'.$cuenta : 'efectivo',
             'cargosProximos' => $this->tarjetas->cargosFijosDelProximoCorte($tarjeta),
             'hoy' => $hoy,
             'inicioCiclo' => $inicioCiclo,

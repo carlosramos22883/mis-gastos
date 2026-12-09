@@ -18,6 +18,11 @@
                             <x-primary-button type="button" x-on:click="$dispatch('load-movimiento-modal-form', '{{ route('tarjetas.movimientos.create', [$tarjeta, 'tipo' => 'compra']) }}'); $dispatch('open-modal', 'movimiento-modal')">Registrar compra</x-primary-button>
                             <x-secondary-button type="button" x-on:click="$dispatch('load-movimiento-modal-form', '{{ route('tarjetas.movimientos.create', [$tarjeta, 'tipo' => 'cargo']) }}'); $dispatch('open-modal', 'movimiento-modal')">Cargo o crédito</x-secondary-button>
                         @endcan
+                        @can('cuentas.create')
+                            @can('tarjetas.create')
+                                <x-secondary-button type="button" title="Pagarle a la tarjeta desde el efectivo o una cuenta, aunque no haya estado de cuenta pendiente: sube el disponible" x-on:click="$dispatch('load-transferencia-modal-form', '{{ route('transferencias.create', ['origen' => $origenAbono, 'destino' => 'tarjeta:'.$tarjeta->id]) }}'); $dispatch('open-modal', 'transferencia-modal')">Abonar</x-secondary-button>
+                            @endcan
+                        @endcan
                         @if ($tarjeta->permite_avances)
                         @can('cuentas.create')
                             <x-secondary-button type="button" title="Sacar dinero con la tarjeta hacia el efectivo o una cuenta (ej. Chivo)" x-on:click="$dispatch('load-transferencia-modal-form', '{{ route('transferencias.create', ['origen' => 'tarjeta:'.$tarjeta->id]) }}'); $dispatch('open-modal', 'transferencia-modal')">Avance</x-secondary-button>

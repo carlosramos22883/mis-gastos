@@ -11,6 +11,7 @@ use App\Models\MovimientoCuenta;
 use App\Models\MovimientoEfectivo;
 use App\Models\MovimientoTarjeta;
 use App\Models\TarjetaCredito;
+use App\Models\Transferencia;
 use App\Models\User;
 use App\Support\MovimientoVinculado;
 use Carbon\Carbon;
@@ -27,6 +28,8 @@ use Illuminate\Validation\ValidationException;
  *  - Cada corte genera un estado de cuenta con su detalle y un compromiso con la fecha límite de pago.
  *    Las compras a tasa cero se facturan una cuota por corte; la última cuota absorbe los centavos.
  *  - Los cargos fijos (seguro, Netflix…) crean su movimiento el día de su cobro, cada mes entre su inicio y su fin.
+ *  - Abono sin estado de cuenta pendiente (transferencia con destino la tarjeta): un crédito que sube el disponible
+ *    y baja el próximo corte (ver registrarAbono).
  *  - Pagar de más un compromiso de la tarjeta: lo que pase del saldo pendiente queda como un crédito en ella (sube el
  *    disponible y baja el próximo corte). Un corte que queda en negativo pasa ese saldo a favor al siguiente.
  *  - Tarjetas con cargos_restan_disponible = false (Davivienda): los cargos del banco (tipo "cargo": intereses, comisiones,
@@ -542,13 +545,15 @@ class TarjetaService
     }
 
     /**
-     * Pagos hechos a los estados de cuenta de la tarjeta (desde efectivo, una cuenta u otra tarjeta), del más reciente al más antiguo.
+     * Pagos hechos a los estados de cuenta de la tarjeta (desde efectivo, una cuenta u otra tarjeta) y abonos sin estado de
+     * cuenta (transferencias hacia la tarjeta, compromiso_id = 0), del más reciente al más antiguo.
      *
      * @return Collection<int, array{clase: string, id: int, fecha: Carbon, descripcion: string, desde: string, monto: float, user_id: ?int, compromiso_id: int}>
      */
     public function pagos(TarjetaCredito $tarjeta, int $limite = 30): Collection
     {
         $ids = $tarjeta->compromisos()->pluck('id');
+        $abonos = Transferencia::where('destino_tarjeta_id', $tarjeta->id)->select('id');
         $fila = fn (string $clase, string $desde) => fn ($m) => ['clase' => $clase, 'id' => $m->id, 'fecha' => $m->fecha, 'descripcion' => $m->descripcion,
             'desde' => $desde, 'monto' => (float) $m->monto, 'user_id' => $m->user_id, 'compromiso_id' => (int) ($m->compromiso_id ?? $m->pago_compromiso_id)];
 
@@ -556,6 +561,8 @@ class TarjetaService
             ->concat(MovimientoEfectivo::whereIn('compromiso_id', $ids)->where('tipo', 'egreso')->get()->map($fila('efectivo', 'Efectivo')))
             ->concat(MovimientoCuenta::with('cuenta')->whereIn('compromiso_id', $ids)->where('tipo', 'egreso')->get()->map(fn ($m) => $fila('cuenta', $m->cuenta->nombre)($m)))
             ->concat(MovimientoTarjeta::with('tarjeta')->whereIn('pago_compromiso_id', $ids)->get()->map(fn ($m) => $fila('tarjeta', 'Tarjeta '.$m->tarjeta->nombre)($m)))
+            ->concat(MovimientoEfectivo::whereIn('transferencia_id', $abonos)->where('tipo', 'egreso')->get()->map($fila('efectivo', 'Efectivo')))
+            ->concat(MovimientoCuenta::with('cuenta')->whereIn('transferencia_id', $abonos)->where('tipo', 'egreso')->get()->map(fn ($m) => $fila('cuenta', $m->cuenta->nombre)($m)))
             ->sortByDesc(fn ($p) => $p['fecha']->toDateString().sprintf('%010d', $p['id']))->take($limite)->values();
     }
 
@@ -568,6 +575,22 @@ class TarjetaService
         $this->validarMovimiento($tarjeta, $data);
 
         return $tarjeta->movimientos()->create($data);
+    }
+
+    /**
+     * Abono a la tarjeta desde efectivo o una cuenta (lo crea TransferenciaService): un crédito en el período abierto,
+     * como lo pagado de más. Si la fecha cae en un corte ya facturado, el crédito va al período abierto.
+     */
+    public function registrarAbono(TarjetaCredito $tarjeta, float $monto, string $fecha, string $descripcion, int $transferenciaId, ?int $userId = null): MovimientoTarjeta
+    {
+        $this->generarEstados($tarjeta);
+        $tarjeta = TarjetaCredito::whereKey($tarjeta->id)->lockForUpdate()->firstOrFail();
+
+        return $tarjeta->movimientos()->create([
+            'user_id' => $userId ?? $tarjeta->user_id, 'tipo' => 'credito', 'descripcion' => $descripcion, 'monto' => $monto,
+            'fecha' => max($fecha, $this->inicioPeriodoAbierto($tarjeta)->toDateString()),
+            'categoria_personal_id' => $this->categoriaPago($tarjeta->hogar_id, $tarjeta->user_id), 'transferencia_id' => $transferenciaId,
+        ]);
     }
 
     /** Mora de un estado de cuenta vencido: un cargo a la tarjeta que se paga en su propio compromiso. */
