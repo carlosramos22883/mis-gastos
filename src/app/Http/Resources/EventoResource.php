@@ -56,6 +56,8 @@ class EventoResource extends JsonResource
             'promocion' => $dinero($resumen['promocion']),
             'total' => $dinero($resumen['total']),
             'por_cobrar' => $dinero($resumen['por_cobrar']),
+            // Cómo se repartieron los cargos y la promoción, en palabras (lo mismo que va debajo de la tabla y en la imagen)
+            'explicacion' => app(EventoService::class)->explicacion($this->resource, $resumen, $request->user()?->monedaPreferida?->simbolo ?? '$'),
             'participantes' => $this->participantes->map(function ($p) use ($resumen, $dinero) {
                 $r = $resumen['participantes'][$p->id];
 

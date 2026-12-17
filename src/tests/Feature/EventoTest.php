@@ -447,7 +447,7 @@ class EventoTest extends TestCase
 
         Sanctum::actingAs($this->user);
         $this->getJson("/api/eventos/{$evento->id}")->assertOk()->assertJsonPath('data.promocion_tipo', 'personas')
-            ->assertJsonPath('data.promocion', '5.46')->assertJsonPath('data.participantes.1.promocion', '3.00');
+            ->assertJsonPath('data.promocion', '5.46')->assertJsonPath('data.explicacion.0', 'Promoción: $ 5.46 de descuento, aplicado solo a algunas personas (columna Promoción).')->assertJsonPath('data.participantes.1.promocion', '3.00');
     }
 
     public function test_api(): void
