@@ -37,7 +37,7 @@ class HogarController extends Controller
     public function tope(Request $request)
     {
         $data = $request->validate(['tope_gasto_ciclo' => ['nullable', 'numeric', 'min:0', 'regex:/^\d+(?:\.\d{1,2})?$/']]);
-        $request->user()->hogar->update(['tope_gasto_ciclo' => $data['tope_gasto_ciclo'] ?: null]);
+        $request->user()->hogar->update(['tope_gasto_ciclo' => ($data['tope_gasto_ciclo'] ?? null) ?: null]);
 
         return response()->json(['success' => true, 'message' => $data['tope_gasto_ciclo'] ? 'Tope de gasto actualizado.' : 'Se quitó el tope de gasto.']);
     }

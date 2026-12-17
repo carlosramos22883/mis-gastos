@@ -151,6 +151,10 @@ class DashboardTest extends TestCase
 
         Sanctum::actingAs($this->user);
         $this->patchJson(route('api.hogar.tope'), ['tope_gasto_ciclo' => null])->assertOk()->assertJsonPath('data.tope_gasto_ciclo', null);
+        // Las apps omiten los null: sin el campo o vacío también quita el tope
+        $this->patchJson(route('api.hogar.tope'), ['tope_gasto_ciclo' => '900'])->assertOk();
+        $this->patchJson(route('api.hogar.tope'), [])->assertOk()->assertJsonPath('data.tope_gasto_ciclo', null);
+        $this->patchJson(route('api.hogar.tope'), ['tope_gasto_ciclo' => ''])->assertOk()->assertJsonPath('data.tope_gasto_ciclo', null);
     }
 
     public function test_prestamos_del_ciclo_con_la_cuota_lo_pagado_y_lo_de_mas(): void
