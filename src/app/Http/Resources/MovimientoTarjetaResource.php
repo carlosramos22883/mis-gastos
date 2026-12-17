@@ -3,6 +3,7 @@
 namespace App\Http\Resources;
 
 use App\Models\MovimientoTarjeta;
+use App\Services\DeudorService;
 use App\Services\TarjetaService;
 use App\Support\MovimientoVinculado;
 use Illuminate\Http\Request;
@@ -36,6 +37,8 @@ class MovimientoTarjetaResource extends JsonResource
             'pago_compromiso_id' => $this->pago_compromiso_id,
             'gestionado_en' => MovimientoVinculado::modulo($this->resource),
             'editable' => app(TarjetaService::class)->esEditable($this->resource),
+            // «Me lo debe»: un gasto propio que se puede ligar a una deuda de un contacto (POST /api/movimientos/{clase}/{id}/deuda)
+            'vinculable' => app(DeudorService::class)->vinculable($this->resource),
         ];
     }
 }

@@ -15,6 +15,7 @@ use App\Services\DeudorService;
 use App\Services\TarjetaService;
 use Carbon\Carbon;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Laravel\Sanctum\Sanctum;
 use Spatie\Permission\Models\Permission;
 use Tests\TestCase;
 
@@ -160,5 +161,47 @@ class DeudaVinculadaTest extends TestCase
         $otro->givePermissionTo('deudores.create');
         $this->actingAs($otro)->get(route('movimientos.deuda.create', ['efectivo', $gasto->id]))->assertNotFound();
         $this->actingAs($this->user)->get(route('movimientos.deuda.create', ['efectivo', $gasto->id]))->assertOk();
+    }
+
+    public function test_me_lo_debe_desde_la_api(): void
+    {
+        $compra = $this->compra();
+        Sanctum::actingAs($this->user);
+        // El movimiento dice si se puede ligar
+        $this->getJson(route('api.tarjetas.show', $this->tarjeta))->assertOk()->assertJsonPath('data.movimientos.0.vinculable', true);
+
+        // Por una parte: conserva su categoría
+        $this->postJson(route('api.movimientos.deuda.store', ['tarjeta', $compra->id]), ['contacto_id' => (string) $this->roberto->id, 'descripcion' => 'Zapatos', 'monto' => '50.00'])
+            ->assertCreated()->assertJsonPath('data.id', $this->roberto->id);
+        $this->assertSame($this->ropa->id, $compra->fresh()->categoria_personal_id);
+        $this->assertSame('50.00', (string) Deuda::where('movimiento_tarjeta_id', $compra->id)->value('monto'));
+
+        // Ya ligado: no se puede de nuevo
+        $this->getJson(route('api.tarjetas.show', $this->tarjeta))->assertJsonPath('data.movimientos.0.vinculable', false);
+        $this->postJson(route('api.movimientos.deuda.store', ['tarjeta', $compra->id]), ['contacto_id' => (string) $this->roberto->id, 'descripcion' => 'Zapatos', 'monto' => '10'])
+            ->assertForbidden();
+
+        // Más que el gasto: error; contacto nuevo escrito a mano
+        $otra = $this->compra('20.00');
+        $this->postJson(route('api.movimientos.deuda.store', ['tarjeta', $otra->id]), ['contacto_id' => 'nuevo:Lucía', 'descripcion' => 'Café', 'monto' => '25'])
+            ->assertUnprocessable()->assertJsonValidationErrors('monto');
+        $this->postJson(route('api.movimientos.deuda.store', ['tarjeta', $otra->id]), ['contacto_id' => 'nuevo:Lucía', 'descripcion' => 'Café', 'monto' => '20'])
+            ->assertCreated()->assertJsonPath('data.nombre', 'Lucía');
+
+        // De otro hogar: 404
+        $ajeno = User::factory()->create();
+        $ajeno->givePermissionTo('deudores.create');
+        Sanctum::actingAs($ajeno);
+        $this->postJson(route('api.movimientos.deuda.store', ['tarjeta', $compra->id]), ['contacto_id' => 'nuevo:Ana', 'descripcion' => 'X', 'monto' => '1'])->assertNotFound();
+    }
+
+    public function test_api_al_registrar_la_compra_con_me_lo_debe(): void
+    {
+        Sanctum::actingAs($this->user);
+        $this->postJson(route('api.tarjetas.movimientos.store', $this->tarjeta), ['tipo' => 'compra', 'descripcion' => 'Zapatos', 'monto' => '40.00', 'fecha' => '2026-10-15',
+            'categoria_personal_id' => $this->ropa->id, 'contacto_id' => (string) $this->roberto->id, 'me_lo_debe' => true])->assertCreated()->assertJsonPath('data.vinculable', false);
+        $deuda = Deuda::where('contacto_id', $this->roberto->id)->firstOrFail();
+        $this->assertTrue($deuda->vinculada);
+        $this->assertSame('40.00', (string) $deuda->monto);
     }
 }

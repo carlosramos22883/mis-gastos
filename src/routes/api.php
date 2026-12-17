@@ -109,6 +109,8 @@ Route::middleware('auth:sanctum')->group(function () {
             Route::get('contactos/{contacto}/foto', 'foto')->middleware('can:contactos.view')->name('contactos.foto');
             Route::post('contactos/{contacto}/deudas', 'guardarDeuda')->middleware('can:deudores.create')->name('contactos.deudas.store');
             Route::delete('deudas/{deuda}', 'eliminarDeuda')->middleware('can:deudores.delete')->name('deudas.destroy');
+            Route::post('movimientos/{clase}/{id}/deuda', 'vincularMovimiento')->whereIn('clase', ['efectivo', 'cuenta', 'tarjeta'])->whereNumber('id')
+                ->middleware('can:deudores.create')->name('movimientos.deuda.store');
             Route::post('contactos/{contacto}/pagos', 'guardarPago')->middleware('can:deudores.create')->name('contactos.pagos.store');
             Route::delete('deuda-pagos/{pago}', 'eliminarPago')->middleware('can:deudores.delete')->name('deuda-pagos.destroy');
         });

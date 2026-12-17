@@ -12,10 +12,12 @@ use App\Models\Compromiso;
 use App\Models\EstadoCuentaTarjeta;
 use App\Models\MovimientoTarjeta;
 use App\Models\TarjetaCredito;
+use App\Services\DeudorService;
 use App\Services\PresupuestoTraspasoService;
 use App\Services\TarjetaService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\DB;
 use OpenApi\Attributes as OA;
 
 #[OA\Tag(name: 'Tarjetas', description: 'Tarjetas de crédito: deuda, disponible, cortes, cuotas y movimientos')]
@@ -110,7 +112,7 @@ class TarjetaController extends Controller
         return response()->noContent();
     }
 
-    #[OA\Post(path: '/api/tarjetas/{id}/movimientos', summary: 'Registrar compra (cuotas > 1 = a plazos), cargo o crédito', description: 'Los avances se registran como transferencia (POST /api/transferencias con origen "tarjeta:{id}"). Con ?estado={id} se agrega a ese corte ya facturado (de contado, con fecha dentro de su período): su total y su pago pendiente suben. Una compra que supera el disponible responde 422 con el error "confirmar" (mensaje para preguntar al usuario); reenviarla con confirmar = true la registra y sobregira la tarjeta.', tags: ['Tarjetas'], security: [['bearerAuth' => []]],
+    #[OA\Post(path: '/api/tarjetas/{id}/movimientos', summary: 'Registrar compra (cuotas > 1 = a plazos), cargo o crédito', description: 'Los avances se registran como transferencia (POST /api/transferencias con origen "tarjeta:{id}"). Con ?estado={id} se agrega a ese corte ya facturado (de contado, con fecha dentro de su período): su total y su pago pendiente suben. Con me_lo_debe = true (y contacto_id) la compra queda como deuda de ese contacto («Me lo debe»). Una compra que supera el disponible responde 422 con el error "confirmar" (mensaje para preguntar al usuario); reenviarla con confirmar = true la registra y sobregira la tarjeta.', tags: ['Tarjetas'], security: [['bearerAuth' => []]],
         parameters: [new OA\Parameter(name: 'estado', in: 'query', required: false, schema: new OA\Schema(type: 'integer'))],
         responses: [new OA\Response(response: 201, description: 'Registrado'), new OA\Response(response: 422, description: 'Validación; error "confirmar" = supera el disponible y falta confirmar el sobregiro')])]
     public function guardarMovimiento(MovimientoTarjetaRequest $request, TarjetaCredito $tarjeta)
@@ -118,8 +120,18 @@ class TarjetaController extends Controller
         $this->own($request, $tarjeta);
         abort_unless($tarjeta->activo, 403, 'La tarjeta está inactiva.');
         $estado = $request->filled('estado') ? $tarjeta->estadosCuenta()->findOrFail((int) $request->query('estado')) : null;
-        $data = $request->validated();
-        $movimiento = app(PresupuestoTraspasoService::class)->guardar($data, empty($data['me_lo_debe']) && $data['tipo'] !== 'credito', null, fn ($d) => $this->tarjetas->registrarMovimiento($tarjeta, $d, $estado));
+        $meLoDebe = (bool) $request->validated('me_lo_debe');
+        $data = $request->safe()->except('me_lo_debe');
+        $movimiento = DB::transaction(function () use ($request, $tarjeta, $estado, $meLoDebe, $data) {
+            $movimiento = app(PresupuestoTraspasoService::class)->guardar($data, ! $meLoDebe && $data['tipo'] !== 'credito', null,
+                fn ($d) => $this->tarjetas->registrarMovimiento($tarjeta, $d, $estado));
+            if ($meLoDebe) { // la compra la hizo el contacto: queda como deuda suya (como en la web)
+                $contacto = $request->user()->contactos()->findOrFail($movimiento->contacto_id);
+                app(DeudorService::class)->vincularMovimiento($request->user(), $movimiento, $contacto, ['descripcion' => $movimiento->descripcion, 'monto' => $movimiento->monto]);
+            }
+
+            return $movimiento;
+        });
 
         return (new MovimientoTarjetaResource($movimiento->load('categoria', 'contacto')))->response()->setStatusCode(201);
     }

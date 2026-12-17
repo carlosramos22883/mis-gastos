@@ -5,6 +5,7 @@ namespace App\Http\Resources;
 use App\Models\MovimientoCuenta;
 use App\Services\CicloEfectivoService;
 use App\Services\CuentaService;
+use App\Services\DeudorService;
 use App\Support\MovimientoVinculado;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
@@ -42,6 +43,8 @@ class MovimientoCuentaResource extends JsonResource
             ] : null,
             'gestionado_en' => MovimientoVinculado::modulo($this->resource),
             'editable' => app(CuentaService::class)->esEditable($this->resource, $inicio),
+            // «Me lo debe»: un gasto propio que se puede ligar a una deuda de un contacto (POST /api/movimientos/{clase}/{id}/deuda)
+            'vinculable' => app(DeudorService::class)->vinculable($this->resource),
         ];
     }
 

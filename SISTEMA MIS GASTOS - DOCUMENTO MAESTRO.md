@@ -258,7 +258,7 @@ Ejemplo: disponible $1,000, compra TV $600 en 6 cuotas → disponible $400 y 6 c
 - **"¿Con quién?"** en efectivo, cuentas, tarjetas, compromisos y préstamos: selector con búsqueda y fotos; al **escribir un nombre nuevo** se crea el contacto al guardar (no se duplica si ya existe con ese nombre). Se ve como una ficha pequeña en las listas. El contacto de un compromiso pasa a los pagos generados y a su egreso; el de un préstamo, a sus pagos
 - **Foto** elegida y recortada con el recortador (Croppie, circular, 512 px) y guardada en el disco privado (`local`), servida solo a miembros del hogar (`contactos.foto` en web, `api.contactos.foto` con token)
 - **Nos deben:** vista filtrada de contactos con deudas. Prestar desde efectivo, cuenta o tarjeta ("Préstamos a terceros") o solo anotar; un pago se reparte de la deuda más antigua a la más reciente; lo pendiente se calcula de los pagos. Los movimientos de una deuda se gestionan desde el contacto (`MovimientoVinculado`)
-- **"Me lo debe" (deuda vinculada):** un gasto ya registrado (compra con tarjeta, egreso de efectivo o de cuenta) se liga a una deuda nueva del contacto, desde el botón de su fila o con la casilla al registrar la compra con tarjeta (ej. se le prestó la tarjeta a alguien). Por el monto completo el gasto pasa a "Préstamos a terceros"; por una parte conserva su categoría. Al eliminar la deuda el gasto se queda y recupera su categoría (`deudas.vinculada`, `categoria_original_id`; `DeudorService::vincularMovimiento`). Web ✅ (04/11/2026) · API y apps ⏳
+- **"Me lo debe" (deuda vinculada):** un gasto ya registrado (compra con tarjeta, egreso de efectivo o de cuenta) se liga a una deuda nueva del contacto, desde el botón de su fila o con la casilla al registrar la compra con tarjeta (ej. se le prestó la tarjeta a alguien). Por el monto completo el gasto pasa a "Préstamos a terceros"; por una parte conserva su categoría. Al eliminar la deuda el gasto se queda y recupera su categoría (`deudas.vinculada`, `categoria_original_id`; `DeudorService::vincularMovimiento`). Web ✅ (04/11/2026) · API y apps ✅ (17/12/2026: `POST /api/movimientos/{clase}/{id}/deuda`, `vinculable` en los movimientos, `me_lo_debe` al registrar la compra con tarjeta por la API)
 - Un contacto con historial no se elimina: se desactiva
 - Permisos `contactos.view/create/edit/delete` (contactos) y `deudores.view/create/edit/delete` (deudas y pagos). Menú "Contactos" y "Nos deben"
 - ⏳ Pantallas móviles
@@ -512,7 +512,7 @@ Registro de cada corte: fecha, efectivo, monto de cada cuenta, disponible de cad
 | Préstamos: pagos con desglose, proyecciones y simulador | ✅ |
 | Ingresos con desglose (sueldos, servicios profesionales) | ✅ |
 | Dashboard (inicio) e intereses de tarjeta | ✅ (15/11/2026: el tope cuadra con los presupuestos —tope − gastado − por pagar = sin asignar + lo que queda en los presupuestos − lo fuera de presupuesto—; categorías sin presupuesto en rojo con sus gastos y lo por pagar; avisos al entrar; préstamos del ciclo —cuota, si ya se pagó y lo pagado de más; la parte de planilla va dentro del pago—; avances y pagos entre tarjetas con el total sacado, solo si hubo; el cuadro de tarjetas al final. Web, API, Android e iOS) |
-| Proyecciones (parte 1: foto de hoy con datos reales, escenarios con palancas —préstamo, venta, gasto, ingreso, algo de una vez, pagar una deuda—, comparación de hasta 3 con «Si sigo igual», gráfica y fecha en cero de cada deuda) | ✅ web 11/11/2026 · ✅ parte 2: orden de pago (más cara, más pequeña o propio), metas (cuánto más al mes para llegar a tiempo) y pasar una deuda a cuotas · ✅ parte 3: API (`/api/proyecciones`: foto, escenarios, comparación con ?ver=; crear, editar y eliminar) y pantalla en Android e iOS para ver y comparar (los escenarios se arman en la web) |
+| Proyecciones (parte 1: foto de hoy con datos reales, escenarios con palancas —préstamo, venta, gasto, ingreso, algo de una vez, pagar una deuda—, comparación de hasta 3 con «Si sigo igual», gráfica y fecha en cero de cada deuda) | ✅ web 11/11/2026 · ✅ parte 2: orden de pago (más cara, más pequeña o propio), metas (cuánto más al mes para llegar a tiempo) y pasar una deuda a cuotas · ✅ parte 3: API (`/api/proyecciones`: foto, escenarios, comparación con ?ver=; crear, editar y eliminar) y pantalla en Android e iOS para ver y comparar · ✅ 17/12/2026: crear, editar y eliminar escenarios también en Android e iOS (palancas, orden de pago y meta) |
 | Eventos: dividir la cuenta (consumos, propina, festejados), cobrar o marcar quién pagó, imagen para compartir | ✅ (30/10/2026) |
 | Reportes | ✅ |
 | Despensa: productos (foto, marca, presentación, código de barras, categoría, importancia, duración, cantidad ideal y aviso) y lo que hay en casa (sumar/restar, se está acabando, se acabó, vencimiento, pestaña Faltan) | ✅ partes 1 a 3 con la lista de compras, tiendas, precios, «No había», «Pagar aquí», precios en línea, ruta de compra, API, Android e iOS (18/11/2026) |
@@ -537,7 +537,8 @@ Registro de cada corte: fecha, efectivo, monto de cada cuenta, disponible de cad
 | `/api/cuentas` (lista con saldo, detalle por ciclo con resumen y movimientos, CRUD), `POST/PUT/DELETE /api/cuentas/{id}/movimientos/{mov}` | ✅ |
 | `GET /api/transferencias/opciones`, `POST /api/transferencias` (origen tarjeta = avance; destino tarjeta = abono, 09/12/2026), `DELETE /api/transferencias/{id}` | ✅ |
 | `/api/tarjetas` (lista con deuda, disponible, próximo corte y pago; detalle con lo que entra al corte, cuotas, estados de cuenta y costo de no pagar; CRUD), `POST/PUT/DELETE /api/tarjetas/{id}/movimientos/{mov}` | ✅ |
-| `/api/eventos` (CRUD, opciones, imagen PNG, cobrar a un participante, marcar o quitar "ya pagó") | ✅ (30/10/2026) |
+| `/api/eventos` (CRUD, opciones, imagen PNG, cobrar a un participante, marcar o quitar "ya pagó") | ✅ (30/10/2026; 17/12/2026: cargos, promoción y `explicacion`) |
+| `POST /api/movimientos/{clase}/{id}/deuda` («Me lo debe» desde un gasto de efectivo, cuenta o tarjeta; `vinculable` en sus recursos) y `me_lo_debe` al registrar una compra con tarjeta | ✅ (17/12/2026) |
 | Documentación Swagger: `/api/documentation` | ✅ |
 
 ### Android (Kotlin)
@@ -563,6 +564,10 @@ Registro de cada corte: fecha, efectivo, monto de cada cuenta, disponible de cad
 | Plantilla de descuentos y adiciones de una fuente (monto fijo, % con tope, variable, cuota de un préstamo); cargos fijos de cada tarjeta (agregar, editar, desactivar, eliminar) | ✅ (21/10/2026) |
 | Reportes (ejecución, gastos por categoría, préstamos, estado de cuenta) con período por ciclo o fechas; descargar en PDF, Excel o CSV y abrir o compartir | ✅ (22/10/2026) |
 | Eventos: lista, formulario con cálculo en vivo (personas, festejados, quién pagó, consumos con "¿quién?", propina, pago), detalle con cobrar / ya pagó, compartir la imagen | ✅ (30/10/2026) |
+| Eliminar un contacto sin historial (si lo tiene, se pide desactivarlo); Hogar (nombre, miembros, invitar, cancelar, aceptar o rechazar invitaciones, salir, quitar miembros); tope del ciclo desde el inicio | ✅ (17/12/2026) |
+| Proyecciones: crear, editar y eliminar escenarios (palancas, orden de pago, meta) | ✅ (17/12/2026) |
+| «Me lo debe»: botón en los gastos de efectivo, cuenta y tarjeta que se pueden ligar a una deuda; casilla al registrar una compra con tarjeta | ✅ (17/12/2026) |
+| Eventos: cargos (envío y servicio), promoción entre todos o por persona con su explicación; compromiso del hogar cuando pagó alguien de fuera (se abre el evento desde el compromiso) | ✅ (17/12/2026) |
 
 ### iOS (Swift)
 SwiftUI + `@Observable`; cliente propio `API` (snake_case ↔ camelCase, token del Keychain, 401 → login, imágenes privadas con token y caché). Mismas pestañas que Android: Inicio, Efectivo, Tarjetas, Compromisos y Más. En DEBUG se abre directo en una pantalla con `SIMCTL_CHILD_MG_TOKEN`, `MG_PESTANA` y `MG_ABRIR` (ver `ArranqueDebug.swift`).
@@ -583,6 +588,10 @@ SwiftUI + `@Observable`; cliente propio `API` (snake_case ↔ camelCase, token d
 | Plantilla de descuentos y adiciones de una fuente; cargos fijos de cada tarjeta | ✅ (21/10/2026) |
 | Reportes (ejecución, gastos por categoría, préstamos, estado de cuenta) con período por ciclo o fechas; descargar en PDF, Excel o CSV (Vista previa para compartir) | ✅ (22/10/2026) |
 | Eventos: lista, formulario con cálculo en vivo, detalle con cobrar / ya pagó, compartir la imagen (Vista previa) | ✅ (30/10/2026) |
+| Eliminar un contacto sin historial (si lo tiene, se pide desactivarlo); Hogar (nombre, miembros, invitar, cancelar, aceptar o rechazar invitaciones, salir, quitar miembros); tope del ciclo desde el inicio | ✅ (17/12/2026) |
+| Proyecciones: crear, editar y eliminar escenarios (palancas, orden de pago, meta) | ✅ (17/12/2026) |
+| «Me lo debe»: botón en los gastos de efectivo, cuenta y tarjeta que se pueden ligar a una deuda; casilla al registrar una compra con tarjeta | ✅ (17/12/2026) |
+| Eventos: cargos (envío y servicio), promoción entre todos o por persona con su explicación; compromiso del hogar cuando pagó alguien de fuera (se abre el evento desde el compromiso) | ✅ (17/12/2026) |
 
 ### Calidad
 - 238 tests automáticos (web y API: auth, perfil, categorías, efectivo, ciclos, compromisos, pago con tarjeta, cuentas, transferencias, tarjetas, hogar, contactos y deudas, préstamos, ingresos, dashboard, permisos, catálogos de tipos)
@@ -606,7 +615,7 @@ SwiftUI + `@Observable`; cliente propio `API` (snake_case ↔ camelCase, token d
 10b. ~~Pagar un compromiso con otra tarjeta~~ ✅ y ~~catálogos de tipos administrables~~ ✅ (20/10/2026)
 11. **Móviles al día:** Android ✅ base + inicio, efectivo y compromisos (20/10/2026); ✅ API y pantallas de cuentas, transferencias y tarjetas (21/10/2026). ✅ contactos, préstamos, ingresos, crear compromisos, formularios de alta, perfil, categorías y fotos (21/10/2026). iOS ✅ a la par de Android (21/10/2026). ✅ API de cargos fijos (`/api/tarjetas/{id}/cargos-fijos`) y plantilla de una fuente en ambas apps: los 3 a la par
 12. ~~Reportes~~ ✅ (22/10/2026: ejecución financiera, gastos por categoría, estado de cuenta y préstamos, en web, API y apps; PDF, Excel y CSV)
-12a. **"Me lo debe" en la API y las apps:** endpoint para ligar un gasto ya registrado a una deuda y casilla en la compra con tarjeta (web ✅ 04/11/2026)
+12a. ~~"Me lo debe" en la API y las apps~~ ✅ (17/12/2026; web 04/11/2026)
 12a2. ~~Inicio: tope que cuadra con los presupuestos, gastos fuera de presupuesto, préstamos y avances del ciclo~~ ✅ (15/11/2026, web, API, Android e iOS)
 12b. Categorías del sistema con iconos · Wizard (cuentas y tarjetas) · ~~Eventos~~ ✅ (30/10/2026) · Notificaciones push
 12c. **Despensa y compras** (5.9): ~~productos~~ ✅ y ~~despensa~~ ✅ y ~~lista de compras~~ ✅ y ~~tiendas y precios~~ ✅ y ~~«Pagar aquí»~~ ✅ y ~~precios en línea~~ ✅ y ~~ruta de compra~~ ✅ web, ~~API y apps~~ ✅ 18/11/2026 (quitar el fondo de las fotos: pospuesto)

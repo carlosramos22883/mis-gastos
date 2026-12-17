@@ -4,6 +4,7 @@ namespace App\Http\Resources;
 
 use App\Models\MovimientoEfectivo;
 use App\Services\CicloEfectivoService;
+use App\Services\DeudorService;
 use App\Services\MovimientoEfectivoService;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
@@ -34,6 +35,8 @@ class MovimientoEfectivoResource extends JsonResource
             'compromiso_id' => $this->compromiso_id,
             'es_saldo_arrastrado' => (bool) $this->es_saldo_arrastrado,
             'editable' => app(MovimientoEfectivoService::class)->esEditable($this->resource, $this->inicioCicloActual($request)),
+            // «Me lo debe»: un gasto propio que se puede ligar a una deuda de un contacto (POST /api/movimientos/{clase}/{id}/deuda)
+            'vinculable' => app(DeudorService::class)->vinculable($this->resource),
         ];
     }
 

@@ -6,10 +6,14 @@ use App\Http\Controllers\Controller;
 use App\Http\Requests\ContactoRequest;
 use App\Http\Requests\DeudaPagoRequest;
 use App\Http\Requests\DeudaRequest;
+use App\Http\Requests\DeudaVinculoRequest;
 use App\Http\Resources\ContactoResource;
 use App\Models\Contacto;
 use App\Models\Deuda;
 use App\Models\DeudaPago;
+use App\Models\MovimientoCuenta;
+use App\Models\MovimientoEfectivo;
+use App\Models\MovimientoTarjeta;
 use App\Services\ContactoService;
 use App\Services\DeudorService;
 use Illuminate\Http\Request;
@@ -90,6 +94,20 @@ class ContactoController extends Controller
     {
         $this->own($request, $contacto);
         $this->deudas->registrarDeuda($request->user(), $contacto, $request->validated());
+
+        return (new ContactoResource($this->detalle($request, $contacto)))->response()->setStatusCode(201);
+    }
+
+    #[OA\Post(path: '/api/movimientos/{clase}/{id}/deuda', summary: '«Me lo debe»: ligar un gasto ya registrado a una deuda nueva', tags: ['Contactos'], security: [['bearerAuth' => []]],
+        description: 'clase: efectivo | cuenta | tarjeta (solo movimientos con vinculable = true). Cuerpo: contacto_id (id o "nuevo:Nombre"), descripcion, monto (hasta el del gasto) y comentario. Por el monto completo el gasto pasa a «Préstamos a terceros»; por una parte conserva su categoría.',
+        responses: [new OA\Response(response: 201, description: 'Contacto con la deuda nueva'), new OA\Response(response: 403, description: 'No se puede ligar'), new OA\Response(response: 422, description: 'Error de validación')])]
+    public function vincularMovimiento(DeudaVinculoRequest $request, string $clase, int $id)
+    {
+        $modelo = ['efectivo' => MovimientoEfectivo::class, 'cuenta' => MovimientoCuenta::class, 'tarjeta' => MovimientoTarjeta::class][$clase];
+        $movimiento = $modelo::delHogar($request->user())->findOrFail($id);
+        abort_unless($this->deudas->vinculable($movimiento), 403, 'Este movimiento no se puede ligar a una deuda.');
+        $contacto = $request->user()->contactos()->findOrFail($request->validated('contacto_id'));
+        $this->deudas->vincularMovimiento($request->user(), $movimiento, $contacto, $request->validated());
 
         return (new ContactoResource($this->detalle($request, $contacto)))->response()->setStatusCode(201);
     }
