@@ -15,7 +15,7 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Storage;
 use OpenApi\Attributes as OA;
 
-#[OA\Tag(name: 'Eventos', description: 'Dividir la cuenta de una comida o celebración: participantes, consumos, propina y festejados')]
+#[OA\Tag(name: 'Eventos', description: 'Dividir la cuenta de una comida o celebración: participantes, consumos, propina, promoción y festejados')]
 class EventoController extends Controller
 {
     public function __construct(private readonly EventoService $eventos) {}
@@ -59,11 +59,12 @@ class EventoController extends Controller
     }
 
     #[OA\Post(path: '/api/eventos', summary: 'Crear un evento', tags: ['Eventos'], security: [['bearerAuth' => []]],
-        description: 'Como una tabla. participantes: [{quien: "miembro:{id}" | id de contacto | "nuevo:Nombre", es_festejado}]; pagador: posición de quien pagó; consumos (productos): [{descripcion, precio (unitario), compartido (opcional), cantidades: [cuántos pidió cada participante, en su orden]}]; un producto compartido (ej. una bandeja para todos) lleva el precio del producto completo y en cantidades las porciones de cada uno (1 = partes iguales); propina_tipo: ninguna | porcentaje (del consumo de cada uno) | monto (dividido entre todos) con propina_valor. La foto de la cuenta se sube aparte (POST /api/eventos/{id}/foto). Si pagó un miembro del hogar: origen ("efectivo" | "cuenta:{id}" | "tarjeta:{id}" | "ninguno") y categoria_personal_id (si no es "ninguno"). Una tarjeta sin disponible responde 422 "confirmar": reenviar con confirmar = true.',
+        description: 'Como una tabla. participantes: [{quien: "miembro:{id}" | id de contacto | "nuevo:Nombre", es_festejado}]; pagador: posición de quien pagó; consumos (productos): [{descripcion, precio (unitario), compartido (opcional), cantidades: [cuántos pidió cada participante, en su orden]}]; un producto compartido (ej. una bandeja para todos) lleva el precio del producto completo y en cantidades las porciones de cada uno (1 = partes iguales); propina_tipo: ninguna | porcentaje (del consumo de cada uno) | monto (dividido entre todos) con propina_valor; cargos_valor (opcional; envío y servicio, divididos en partes iguales; si no se envía se conserva); promocion_tipo (opcional; si no se envía se conserva): ninguna | todos (promocion_valor repartido según el consumo de cada uno) | personas (participantes[].promocion = lo que se le descuenta a cada uno). La foto de la cuenta se sube aparte (POST /api/eventos/{id}/foto). Si pagó un miembro del hogar: origen ("efectivo" | "cuenta:{id}" | "tarjeta:{id}" | "ninguno") y categoria_personal_id (si no es "ninguno"). Una tarjeta sin disponible responde 422 "confirmar": reenviar con confirmar = true.',
         requestBody: new OA\RequestBody(content: new OA\JsonContent(properties: [
             new OA\Property(property: 'nombre', type: 'string', example: 'Cumpleaños de María'), new OA\Property(property: 'fecha', type: 'string', format: 'date'),
             new OA\Property(property: 'lugar', type: 'string'), new OA\Property(property: 'propina_tipo', type: 'string', example: 'porcentaje'),
-            new OA\Property(property: 'propina_valor', type: 'string', example: '10'), new OA\Property(property: 'pagador', type: 'integer', example: 0),
+            new OA\Property(property: 'propina_valor', type: 'string', example: '10'),
+            new OA\Property(property: 'cargos_valor', type: 'string', example: '2.00'), new OA\Property(property: 'promocion_tipo', type: 'string', example: 'todos'), new OA\Property(property: 'promocion_valor', type: 'string', example: '7.80'), new OA\Property(property: 'pagador', type: 'integer', example: 0),
             new OA\Property(property: 'participantes', type: 'array', items: new OA\Items(type: 'object')), new OA\Property(property: 'consumos', type: 'array', items: new OA\Items(type: 'object')),
             new OA\Property(property: 'origen', type: 'string', example: 'tarjeta:5'), new OA\Property(property: 'categoria_personal_id', type: 'integer'),
         ])),

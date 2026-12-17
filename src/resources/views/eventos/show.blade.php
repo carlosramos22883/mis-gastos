@@ -27,6 +27,7 @@
             </div>
             <div class="flex flex-wrap gap-2">
                 <x-primary-button type="button" x-on:click="compartirImagen('{{ route('eventos.imagen', $evento) }}', 'evento-{{ $evento->id }}.png', {{ \Illuminate\Support\Js::from($evento->nombre) }})">Compartir imagen</x-primary-button>
+                <x-secondary-button type="button" x-show="window.ClipboardItem && navigator.clipboard?.write" x-on:click="copiarImagen('{{ route('eventos.imagen', $evento) }}')">Copiar imagen</x-secondary-button>
                 @can('eventos.edit')<a href="{{ route('eventos.edit', $evento) }}"><x-secondary-button type="button">Editar</x-secondary-button></a>@endcan
                 @can('eventos.delete')
                     <x-danger-button type="button" x-on:click="deleteItem({{ $evento->id }}, {{ \Illuminate\Support\Js::from($evento->nombre) }}, '{{ route('eventos.destroy', $evento) }}')">Eliminar</x-danger-button>
@@ -34,9 +35,10 @@
             </div>
         </div>
 
-        <div class="grid gap-4 sm:grid-cols-3">
-            @foreach ([['Total de la cuenta', $resumen['total'], 'text-gray-900 dark:text-gray-100'], ['Propina', $resumen['propina'], 'text-gray-900 dark:text-gray-100'],
-                $resumen['pago_el_hogar'] ? ['Te falta cobrar', $resumen['por_cobrar'], $resumen['por_cobrar'] > 0 ? 'text-red-600 dark:text-red-400' : 'text-green-600 dark:text-green-400'] : ['Consumo', $resumen['subtotal'], 'text-gray-900 dark:text-gray-100']] as [$label, $valor, $color])
+        <div class="grid gap-4 {{ $resumen['promocion'] > 0 ? 'sm:grid-cols-2 lg:grid-cols-4' : 'sm:grid-cols-3' }}">
+            @foreach (array_filter([['Total de la cuenta', $resumen['total'], 'text-gray-900 dark:text-gray-100'], ['Propina', $resumen['propina'], 'text-gray-900 dark:text-gray-100'],
+                $resumen['promocion'] > 0 ? ['Promoción', $resumen['promocion'], 'text-green-600 dark:text-green-400'] : null,
+                $resumen['pago_el_hogar'] ? ['Te falta cobrar', $resumen['por_cobrar'], $resumen['por_cobrar'] > 0 ? 'text-red-600 dark:text-red-400' : 'text-green-600 dark:text-green-400'] : ['Consumo', $resumen['subtotal'], 'text-gray-900 dark:text-gray-100']]) as [$label, $valor, $color])
                 <div class="rounded-lg bg-white p-5 shadow dark:bg-gray-800">
                     <span class="text-sm text-gray-500 dark:text-gray-400">{{ $label }}</span>
                     <strong class="mt-1 block text-2xl {{ $color }}">{{ $simbolo }} {{ number_format($valor, 2) }}</strong>
@@ -44,9 +46,11 @@
             @endforeach
         </div>
 
-        {{-- La tabla, como en la hoja: personas × productos, total, propina, lo del cumpleañero, lo que paga cada uno y si ya pagó --}}
+        {{-- La tabla, como en la hoja: personas × productos, total, propina, promoción, lo del cumpleañero, lo que paga cada uno y si ya pagó --}}
         @php
             $hayPropina = $resumen['propina'] > 0;
+            $hayPromocion = $resumen['promocion'] > 0;
+            $hayCargos = $resumen['cargos'] > 0;
             $hayFestejo = $evento->participantes->contains('es_festejado', true);
             $cantidades = $evento->consumos->mapWithKeys(fn ($c) => [$c->id => $c->participantes->pluck('pivot.cantidad', 'id')]);
         @endphp
@@ -60,6 +64,8 @@
                         @endforeach
                         <th class="px-3 py-3 text-right uppercase">Total</th>
                         @if ($hayPropina)<th class="px-3 py-3 text-right uppercase">Propina</th><th class="px-3 py-3 text-right uppercase">Con propina</th>@endif
+                        @if ($hayCargos)<th class="px-3 py-3 text-right uppercase">Cargos</th>@endif
+                        @if ($hayPromocion)<th class="px-3 py-3 text-right uppercase">Promoción</th>@endif
                         @if ($hayFestejo)<th class="px-3 py-3 text-right uppercase">Cumpleañero</th>@endif
                         <th class="px-3 py-3 text-right uppercase">A pagar</th>
                         <th class="px-3 py-3 text-right uppercase">Ya pagó</th>
@@ -84,6 +90,8 @@
                                 <td class="px-3 py-3 text-right whitespace-nowrap">{{ $simbolo }} {{ number_format($r['propina'], 2) }}</td>
                                 <td class="px-3 py-3 text-right whitespace-nowrap">{{ $simbolo }} {{ number_format($r['consumo'] + $r['propina'], 2) }}</td>
                             @endif
+                            @if ($hayCargos)<td class="px-3 py-3 text-right whitespace-nowrap">{{ $simbolo }} {{ number_format($r['cargos'], 2) }}</td>@endif
+                            @if ($hayPromocion)<td class="px-3 py-3 text-right whitespace-nowrap text-green-700 dark:text-green-400">{{ $r['promocion'] > 0 ? '− '.$simbolo.' '.number_format($r['promocion'], 2) : '' }}</td>@endif
                             @if ($hayFestejo)<td class="px-3 py-3 text-right whitespace-nowrap">{{ $p->es_festejado ? '—' : $simbolo.' '.number_format($r['festejo'], 2) }}</td>@endif
                             <td class="px-3 py-3 text-right whitespace-nowrap font-semibold text-gray-900 dark:text-gray-100">{{ $p->es_festejado ? 'Festejado' : $simbolo.' '.number_format($r['total'], 2) }}</td>
                             <td class="px-3 py-3 text-right whitespace-nowrap text-green-700 dark:text-green-400">{{ in_array($r['estado'], ['pagado', 'parcial'], true) ? $simbolo.' '.number_format($r['pagado'], 2) : '' }}</td>
@@ -117,8 +125,10 @@
                         <td class="px-3 py-3 text-right whitespace-nowrap">{{ $simbolo }} {{ number_format($resumen['subtotal'], 2) }}</td>
                         @if ($hayPropina)
                             <td class="px-3 py-3 text-right whitespace-nowrap">{{ $simbolo }} {{ number_format($resumen['propina'], 2) }}</td>
-                            <td class="px-3 py-3 text-right whitespace-nowrap">{{ $simbolo }} {{ number_format($resumen['total'], 2) }}</td>
+                            <td class="px-3 py-3 text-right whitespace-nowrap">{{ $simbolo }} {{ number_format($resumen['subtotal'] + $resumen['propina'], 2) }}</td>
                         @endif
+                        @if ($hayCargos)<td class="px-3 py-3 text-right whitespace-nowrap">{{ $simbolo }} {{ number_format($resumen['cargos'], 2) }}</td>@endif
+                        @if ($hayPromocion)<td class="px-3 py-3 text-right whitespace-nowrap text-green-700 dark:text-green-400">− {{ $simbolo }} {{ number_format($resumen['promocion'], 2) }}</td>@endif
                         @if ($hayFestejo)<td class="px-3 py-3 text-right whitespace-nowrap">{{ $simbolo }} {{ number_format(collect($resumen['participantes'])->sum('festejo'), 2) }}</td>@endif
                         <td class="px-3 py-3 text-right whitespace-nowrap">{{ $simbolo }} {{ number_format($resumen['total'], 2) }}</td>
                         <td colspan="3"></td>
@@ -126,6 +136,13 @@
                 </tfoot>
             </table>
         </div>
+
+        @php($notas = app(\App\Services\EventoService::class)->explicacion($evento, $resumen, $simbolo))
+        @if ($notas)
+            <div class="space-y-1 rounded-lg bg-white p-4 text-sm text-gray-600 shadow dark:bg-gray-800 dark:text-gray-300">
+                @foreach ($notas as $nota)<p>{{ $nota }}</p>@endforeach
+            </div>
+        @endif
 
         @if ($evento->foto)
             <div class="rounded-lg bg-white p-5 shadow dark:bg-gray-800">

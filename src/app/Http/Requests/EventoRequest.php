@@ -4,6 +4,7 @@ namespace App\Http\Requests;
 
 use App\Http\Requests\Concerns\NormalizaFechas;
 use App\Http\Requests\Concerns\RevisaPresupuesto;
+use App\Models\Evento;
 use App\Services\CicloEfectivoService;
 use Carbon\Carbon;
 use Illuminate\Foundation\Http\FormRequest;
@@ -14,7 +15,8 @@ use Illuminate\Validation\Validator;
  * Evento (web y API), como una tabla: participantes ("miembro:{id}", id de un contacto o "nuevo:Nombre"), quién pagó
  * (su posición), productos con su precio y cuántos pidió cada participante ("cantidades" por posición; si el producto
  * es "compartido", su precio es el del producto completo y las cantidades son las porciones de cada uno), la foto de la
- * cuenta (opcional) y, si pagó el hogar, de dónde salió el dinero.
+ * cuenta (opcional), los cargos (cargos_valor: envío y servicio, divididos entre todos), la promoción (opcional: "todos" con promocion_valor, o "personas" con participantes.*.promocion; si
+ * no se envían, se conservan los que tenía) y, si pagó el hogar, de dónde salió el dinero.
  */
 class EventoRequest extends FormRequest
 {
@@ -51,9 +53,13 @@ class EventoRequest extends FormRequest
             'comentario' => ['nullable', 'string', 'max:1000'],
             'propina_tipo' => ['required', Rule::in(['ninguna', 'porcentaje', 'monto'])],
             'propina_valor' => ['nullable', 'required_unless:propina_tipo,ninguna', 'numeric', 'min:0', 'regex:/^\d+(?:\.\d{1,2})?$/', $this->input('propina_tipo') === 'porcentaje' ? 'max:100' : 'max:99999999'],
+            'cargos_valor' => ['sometimes', 'nullable', 'numeric', 'min:0', 'max:99999999', 'regex:/^\d+(?:\.\d{1,2})?$/'],
+            'promocion_tipo' => ['sometimes', Rule::in(array_keys(Evento::PROMOCIONES))],
+            'promocion_valor' => ['nullable', 'required_if:promocion_tipo,todos', 'numeric', 'min:0', 'max:99999999', 'regex:/^\d+(?:\.\d{1,2})?$/'],
             'participantes' => ['required', 'array', 'min:1', 'max:60'],
             'participantes.*.quien' => ['required', 'string', 'max:110', 'regex:/^(miembro:\d+|\d+|nuevo:.+)$/'],
             'participantes.*.es_festejado' => ['boolean'],
+            'participantes.*.promocion' => ['nullable', 'numeric', 'min:0', 'max:9999999', 'regex:/^\d+(?:\.\d{1,2})?$/'],
             'pagador' => ['required', 'integer', 'min:0'],
             'consumos' => ['required', 'array', 'min:1', 'max:100'],
             'consumos.*.descripcion' => ['required', 'string', 'max:150'],
@@ -104,6 +110,10 @@ class EventoRequest extends FormRequest
             'consumos.*.precio.regex' => 'El precio debe tener máximo dos decimales.',
             'propina_valor.regex' => 'La propina debe tener máximo dos decimales.',
             'propina_valor.max' => 'Revisa la propina.',
+            'cargos_valor.regex' => 'Los cargos deben tener máximo dos decimales.',
+            'promocion_valor.required_if' => 'Escribe el monto de la promoción.',
+            'promocion_valor.regex' => 'La promoción debe tener máximo dos decimales.',
+            'participantes.*.promocion.regex' => 'La promoción debe tener máximo dos decimales.',
             'participantes.*.quien.required' => 'Elige a la persona.',
             'fecha.after_or_equal' => 'Si el pago sale del efectivo, una cuenta o una tarjeta, la fecha debe ser del ciclo actual. Para eventos anteriores elige "Solo anotar".',
             'fecha.before_or_equal' => 'La fecha no puede ser futura.',
@@ -112,7 +122,7 @@ class EventoRequest extends FormRequest
 
     public function attributes(): array
     {
-        return ['categoria_personal_id' => 'categoría', 'consumos.*.descripcion' => 'producto', 'consumos.*.precio' => 'precio', 'consumos.*.cantidades.*' => 'cantidad', 'foto' => 'foto de la cuenta'];
+        return ['categoria_personal_id' => 'categoría', 'consumos.*.descripcion' => 'producto', 'consumos.*.precio' => 'precio', 'consumos.*.cantidades.*' => 'cantidad', 'foto' => 'foto de la cuenta', 'cargos_valor' => 'cargos', 'promocion_valor' => 'promoción', 'participantes.*.promocion' => 'promoción'];
     }
 
     /** Pagó un miembro del hogar (el pagador es "miembro:{id}"). */

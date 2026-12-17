@@ -10,19 +10,23 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 
 /**
  * Una comida o celebración en la que se divide la cuenta, como una tabla: participantes × productos (consumos) = cantidades.
- * Propina: ninguna, porcentaje del consumo de cada uno o un monto fijo dividido entre todos. "foto" = foto de la cuenta.
+ * Propina: ninguna, porcentaje del consumo de cada uno o un monto fijo dividido entre todos. Cargos (envío, servicio):
+ * un monto dividido en partes iguales. Promoción (descuento): ninguna,
+ * un monto repartido entre todos según su consumo o el de cada persona (EventoParticipante::promocion). "foto" = foto de la cuenta.
  * Si pagó el hogar, "origen" dice de dónde salió (efectivo, cuenta, tarjeta o solo anotado) y el movimiento queda ligado.
  */
-#[Fillable(['user_id', 'nombre', 'fecha', 'lugar', 'comentario', 'foto', 'propina_tipo', 'propina_valor', 'origen', 'categoria_personal_id', 'movimiento_efectivo_id', 'movimiento_cuenta_id', 'movimiento_tarjeta_id'])]
+#[Fillable(['user_id', 'nombre', 'fecha', 'lugar', 'comentario', 'foto', 'propina_tipo', 'propina_valor', 'cargos_valor', 'promocion_tipo', 'promocion_valor', 'origen', 'categoria_personal_id', 'movimiento_efectivo_id', 'movimiento_cuenta_id', 'movimiento_tarjeta_id'])]
 class Evento extends Model
 {
     use PerteneceAHogar;
+
+    public const PROMOCIONES = ['ninguna' => 'Sin promoción', 'todos' => 'Entre todos', 'personas' => 'A cada persona'];
 
     public const PROPINAS = ['ninguna' => 'Sin propina', 'porcentaje' => 'Porcentaje', 'monto' => 'Monto fijo'];
 
     protected function casts(): array
     {
-        return ['fecha' => 'date', 'propina_valor' => 'decimal:2'];
+        return ['fecha' => 'date', 'propina_valor' => 'decimal:2', 'cargos_valor' => 'decimal:2', 'promocion_valor' => 'decimal:2'];
     }
 
     public function participantes(): HasMany

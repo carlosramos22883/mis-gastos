@@ -4,16 +4,19 @@
     // Estado inicial: uid = id del participante (o 1 para "yo" en uno nuevo); en cada producto, "cant" = { uid: cantidad }
     $inicial = $evento
         ? [
-            'participantes' => $evento->participantes->map(fn ($p) => ['uid' => $p->id, 'quien' => $p->quien(), 'nuevo' => '', 'es_festejado' => $p->es_festejado])->values(),
+            'participantes' => $evento->participantes->map(fn ($p) => ['uid' => $p->id, 'quien' => $p->quien(), 'nuevo' => '', 'es_festejado' => $p->es_festejado,
+                'promocion' => (float) $p->promocion > 0 ? number_format((float) $p->promocion, 2, '.', '') : ''])->values(),
             'pagador' => $evento->participantes->firstWhere('es_pagador', true)?->id,
             'productos' => $evento->consumos->map(fn ($c) => ['uid' => -$c->id, 'descripcion' => $c->descripcion, 'precio' => number_format((float) $c->precio, 2, '.', ''), 'compartido' => (bool) $c->compartido,
                 'cant' => (object) $c->participantes->mapWithKeys(fn ($p) => [$p->id => (string) $p->pivot->cantidad])->all()])->values(),
             'propina_tipo' => $evento->propina_tipo, 'propina_valor' => $evento->propina_tipo === 'ninguna' ? '' : number_format((float) $evento->propina_valor, 2, '.', ''),
+            'cargos_valor' => (float) $evento->cargos_valor > 0 ? number_format((float) $evento->cargos_valor, 2, '.', '') : '',
+            'promocion_tipo' => $evento->promocion_tipo, 'promocion_valor' => $evento->promocion_tipo === 'todos' ? number_format((float) $evento->promocion_valor, 2, '.', '') : '',
         ]
         : [
-            'participantes' => [['uid' => 1, 'quien' => $yo, 'nuevo' => '', 'es_festejado' => false]], 'pagador' => 1,
+            'participantes' => [['uid' => 1, 'quien' => $yo, 'nuevo' => '', 'es_festejado' => false, 'promocion' => '']], 'pagador' => 1,
             'productos' => [['uid' => 2, 'descripcion' => '', 'precio' => '', 'compartido' => false, 'cant' => (object) []]],
-            'propina_tipo' => 'porcentaje', 'propina_valor' => '10',
+            'propina_tipo' => 'porcentaje', 'propina_valor' => '10', 'cargos_valor' => '', 'promocion_tipo' => 'ninguna', 'promocion_valor' => '',
         ];
     $inicial += ['opciones' => $opciones, 'simbolo' => $simbolo];
     $origen = $evento?->movimiento() ? match (true) {
@@ -79,6 +82,8 @@
                                 <th class="px-3 py-2 text-right text-xs font-semibold uppercase text-gray-500">Total</th>
                                 <th class="px-3 py-2 text-right text-xs font-semibold uppercase text-gray-500" x-show="hayPropina">Propina</th>
                                 <th class="px-3 py-2 text-right text-xs font-semibold uppercase text-gray-500" x-show="hayPropina">Con propina</th>
+                                <th class="px-3 py-2 text-right text-xs font-semibold uppercase text-gray-500" x-show="hayCargos">Cargos</th>
+                                <th class="px-3 py-2 text-right text-xs font-semibold uppercase text-gray-500" x-show="hayPromocion">Promoción</th>
                                 <th class="px-3 py-2 text-right text-xs font-semibold uppercase text-gray-500" x-show="hayFestejados">Cumpleañero</th>
                                 <th class="px-3 py-2 text-right text-xs font-semibold uppercase text-gray-500">A pagar</th>
                             </tr>
@@ -115,6 +120,16 @@
                                     <td class="px-3 py-2 text-right whitespace-nowrap" x-text="dinero(calculo.por[p.uid]?.consumo ?? 0)"></td>
                                     <td class="px-3 py-2 text-right whitespace-nowrap" x-show="hayPropina" x-text="dinero(calculo.por[p.uid]?.propina ?? 0)"></td>
                                     <td class="px-3 py-2 text-right whitespace-nowrap" x-show="hayPropina" x-text="dinero((calculo.por[p.uid]?.consumo ?? 0) + (calculo.por[p.uid]?.propina ?? 0))"></td>
+                                    <td class="px-3 py-2 text-right whitespace-nowrap" x-show="hayCargos" x-text="dinero(calculo.por[p.uid]?.cargos ?? 0)"></td>
+                                    <td class="px-3 py-2 text-right whitespace-nowrap text-green-700 dark:text-green-400" x-show="hayPromocion">
+                                        <template x-if="promocionTipo === 'personas'">
+                                            <div class="relative ml-auto w-24">
+                                                <span class="pointer-events-none absolute left-2 top-1/2 -translate-y-1/2 text-xs text-gray-500">−{{ $simbolo }}</span>
+                                                <input type="text" inputmode="decimal" data-money-input :name="`participantes[${i}][promocion]`" x-model="p.promocion" placeholder="0.00" class="{{ $campo }} py-1 pl-7 pr-2 text-right" :aria-label="`Promoción de la persona ${i + 1}`">
+                                            </div>
+                                        </template>
+                                        <span x-show="promocionTipo === 'todos'" x-text="'− ' + dinero(calculo.por[p.uid]?.promocion ?? 0)"></span>
+                                    </td>
                                     <td class="px-3 py-2 text-right whitespace-nowrap" x-show="hayFestejados" x-text="p.es_festejado ? '—' : dinero(calculo.por[p.uid]?.festejo ?? 0)"></td>
                                     <td class="px-3 py-2 text-right whitespace-nowrap font-semibold text-gray-900 dark:text-gray-100" x-text="p.es_festejado ? 'Festejado' : dinero(calculo.por[p.uid]?.total ?? 0)"></td>
                                 </tr>
@@ -126,7 +141,9 @@
                                 <template x-for="c in productos" :key="c.uid"><td class="px-1 py-2 text-right text-xs whitespace-nowrap" x-text="dinero(totalProducto(c))"></td></template>
                                 <td class="px-3 py-2 text-right whitespace-nowrap" x-text="dinero(calculo.subtotal)"></td>
                                 <td class="px-3 py-2 text-right whitespace-nowrap" x-show="hayPropina" x-text="dinero(calculo.propina)"></td>
-                                <td class="px-3 py-2 text-right whitespace-nowrap" x-show="hayPropina" x-text="dinero(calculo.total)"></td>
+                                <td class="px-3 py-2 text-right whitespace-nowrap" x-show="hayPropina" x-text="dinero(calculo.subtotal + calculo.propina)"></td>
+                                <td class="px-3 py-2 text-right whitespace-nowrap" x-show="hayCargos" x-text="dinero(calculo.cargos)"></td>
+                                <td class="px-3 py-2 text-right whitespace-nowrap text-green-700 dark:text-green-400" x-show="hayPromocion" x-text="'− ' + dinero(calculo.promocion)"></td>
                                 <td class="px-3 py-2 text-right whitespace-nowrap" x-show="hayFestejados" x-text="dinero(calculo.festejo)"></td>
                                 <td class="px-3 py-2 text-right whitespace-nowrap text-lg" x-text="dinero(calculo.total)"></td>
                             </tr>
@@ -148,6 +165,36 @@
                         <input type="text" inputmode="decimal" data-money-input name="propina_valor" x-model="propinaValor" class="{{ $campo }} pl-7" aria-label="Valor de la propina">
                     </div>
                 </div>
+            </section>
+
+            {{-- Cargos (envío, servicio): un monto dividido en partes iguales entre todos --}}
+            <section class="space-y-4 rounded-lg bg-white p-5 shadow dark:bg-gray-800">
+                <h2 class="text-base font-semibold text-gray-900 dark:text-gray-100">Cargos (envío y servicio)</h2>
+                <div class="flex flex-wrap items-center gap-3">
+                    <div class="relative w-36">
+                        <span class="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-xs text-gray-500">{{ $simbolo }}</span>
+                        <input type="text" inputmode="decimal" data-money-input name="cargos_valor" x-model="cargosValor" placeholder="0.00" class="{{ $campo }} pl-7" aria-label="Cargos">
+                    </div>
+                    <p class="text-xs text-gray-500 dark:text-gray-400">Ej. costo de envío y tasa de servicio de Uber Eats: se dividen en partes iguales entre todos.</p>
+                </div>
+            </section>
+
+            {{-- Promoción (descuento, ej. Uber Eats): se resta de la cuenta, repartida entre todos o a cada persona --}}
+            <section class="space-y-4 rounded-lg bg-white p-5 shadow dark:bg-gray-800">
+                <h2 class="text-base font-semibold text-gray-900 dark:text-gray-100">Promoción</h2>
+                <div class="flex flex-wrap items-center gap-3">
+                    <select name="promocion_tipo" x-model="promocionTipo" class="{{ $campo }} w-72" aria-label="Promoción">
+                        <option value="ninguna">Sin promoción</option>
+                        <option value="todos">Repartida entre todos</option>
+                        <option value="personas">Solo a algunas personas</option>
+                    </select>
+                    <div class="relative w-36" x-show="promocionTipo === 'todos'">
+                        <span class="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-xs text-gray-500">{{ $simbolo }}</span>
+                        <input type="text" inputmode="decimal" data-money-input name="promocion_valor" x-model="promocionValor" class="{{ $campo }} pl-7" aria-label="Valor de la promoción">
+                    </div>
+                </div>
+                <p class="text-xs text-gray-500 dark:text-gray-400" x-show="promocionTipo === 'todos'">El descuento se reparte según lo que consumió cada uno: a todos se les descuenta el mismo porcentaje <span x-show="calculo.subtotal > 0 && calculo.promocion > 0" x-text="'(' + (calculo.promocion / calculo.subtotal * 100).toFixed(2) + ' %)'"></span> de lo suyo.</p>
+                <p class="text-xs text-gray-500 dark:text-gray-400" x-show="promocionTipo === 'personas'">Escribe en la columna <strong>Promoción</strong> de la tabla cuánto se le descuenta a cada persona.</p>
             </section>
 
             {{-- Foto de la cuenta (opcional): va debajo de la tabla en la imagen para compartir --}}
@@ -181,6 +228,8 @@
             <div class="sticky bottom-0 flex flex-wrap items-center justify-between gap-4 rounded-lg bg-white p-4 shadow dark:bg-gray-800">
                 <p class="text-sm text-gray-600 dark:text-gray-300">
                     Consumo <strong x-text="dinero(calculo.subtotal)"></strong> · Propina <strong x-text="dinero(calculo.propina)"></strong> ·
+                    <span x-show="hayCargos">Cargos <strong x-text="dinero(calculo.cargos)"></strong> ·</span>
+                    <span x-show="hayPromocion">Promoción <strong class="text-green-700 dark:text-green-400" x-text="'− ' + dinero(calculo.promocion)"></strong> ·</span>
                     Total <strong class="text-lg text-gray-900 dark:text-gray-100" x-text="dinero(calculo.total)"></strong>
                 </p>
                 <div class="flex gap-3">

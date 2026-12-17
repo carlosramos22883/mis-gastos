@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Models\CategoriaPersonal;
+use App\Models\Compromiso;
 use App\Models\Deuda;
 use App\Models\Evento;
 use App\Models\MovimientoEfectivo;
@@ -198,6 +199,58 @@ class EventoTest extends TestCase
         $this->assertSame(0, MovimientoEfectivo::where('tipo', 'egreso')->count());
     }
 
+    /**
+     * Pagó Ana (de fuera del hogar): lo que nos toca a mí ($11.00) y a Stef ($7.70, del hogar) es un compromiso con Ana
+     * ($18.70). Lo de Beto no es asunto del hogar. Al marcar que le pagamos, el compromiso baja; pagarlo lo marca en el evento.
+     */
+    public function test_si_pago_alguien_de_fuera_la_parte_del_hogar_es_un_compromiso(): void
+    {
+        $stef = User::factory()->create(['name' => 'Stef']);
+        $stef->forceFill(['hogar_id' => $this->user->hogar_id])->save();
+        app(MovimientoEfectivoService::class)->registrar($this->user, ['tipo' => 'ingreso', 'descripcion' => 'Sueldo', 'monto' => 100, 'fecha' => '2026-10-30',
+            'categoria_personal_id' => $this->user->categoriasPersonales()->create(['nombre' => 'Sueldo', 'tipo' => 'ingreso', 'activo' => true, 'color' => '#10B981'])->id]);
+        $participantes = [['quien' => 'miembro:'.$this->user->id], ['quien' => 'nuevo:Ana'], ['quien' => 'miembro:'.$stef->id], ['quien' => 'nuevo:María', 'es_festejado' => true], ['quien' => 'nuevo:Beto']];
+        $consumos = $this->datos()['consumos'];
+        foreach ($consumos as &$c) {
+            $c['cantidades'][] = 0;
+        }
+        $consumos[0]['cantidades'][4] = 1; // Beto pidió unas pupusas
+        $evento = $this->crear(['pagador' => 1, 'origen' => null, 'participantes' => $participantes, 'consumos' => $consumos]);
+        $totales = $this->totales($evento);
+        [$yo, , $deStef] = $evento->participantes->all();
+
+        $compromiso = Compromiso::where('evento_id', $evento->id)->sole();
+        $nuestra = round($totales[$this->user->name] + $totales['Stef'], 2);
+        $this->assertSame(['Cumpleaños de María: nuestra parte a Ana', (string) number_format($nuestra, 2, '.', ''), 'pendiente'], [$compromiso->descripcion, $compromiso->monto, $compromiso->estado]);
+        $this->assertSame($evento->pagador()->contacto_id, $compromiso->contacto_id);
+
+        // Le pagué mi parte a Ana: el compromiso baja
+        $this->postJson(route('eventos.pagado.store', [$evento, $yo]), ['fecha' => '30/10/2026', 'origen' => 'efectivo', 'categoria_personal_id' => $this->comida->id])->assertOk();
+        $this->assertSame([number_format($totales['Stef'], 2, '.', ''), 'pendiente', $this->comida->id], [$compromiso->fresh()->saldo_pendiente, $compromiso->fresh()->estado, $compromiso->fresh()->categoria_personal_id]);
+
+        // Desde Compromisos no se edita ni se cancela; se paga el total pendiente y Stef queda pagada en el evento
+        $this->putJson(route('compromisos.update', $compromiso), ['descripcion' => 'Otra', 'monto' => '5', 'tipo' => 'unico'])->assertUnprocessable();
+        $this->deleteJson(route('compromisos.destroy', $compromiso))->assertUnprocessable()->assertJsonPath('errors.monto.0', 'Este compromiso es del evento «Cumpleaños de María»: se modifica desde el evento.');
+        $pago = ['origen' => 'efectivo', 'fecha' => '2026-10-30', 'descripcion' => 'Pago a Ana', 'categoria_personal_id' => $this->comida->id];
+        $this->postJson(route('compromisos.pagar.store', $compromiso), $pago + ['monto' => '1.00'])->assertUnprocessable()->assertJsonValidationErrors('monto');
+        $this->postJson(route('compromisos.pagar.store', $compromiso), $pago + ['monto' => number_format($totales['Stef'], 2, '.', '')])->assertOk();
+        $this->assertNotNull($deStef->fresh()->fecha_pago);
+        $this->assertSame([$stef->id, number_format($totales['Stef'], 2, '.', '')], [$deStef->fresh()->movimientoEfectivo->user_id, $deStef->fresh()->movimientoEfectivo->monto]);
+        $this->assertSame(['pagado', '0.00'], [$compromiso->fresh()->estado, $compromiso->fresh()->saldo_pendiente]);
+        $this->assertSame('pagado', app(EventoService::class)->resumen($evento->fresh())['participantes'][$deStef->id]['estado']);
+        $this->get(route('compromisos.show', $compromiso))->assertOk()->assertSee('Cumpleaños de María: mi parte a Ana')->assertSee(route('eventos.show', $evento));
+
+        // Si quito el pago de Stef, vuelve a quedar pendiente lo suyo; al eliminar el evento se va el compromiso
+        $this->deleteJson(route('eventos.pagado.destroy', [$evento, $deStef]))->assertOk();
+        $this->assertSame([number_format($totales['Stef'], 2, '.', ''), 'pendiente'], [$compromiso->fresh()->saldo_pendiente, $compromiso->fresh()->estado]);
+        $this->deleteJson(route('eventos.destroy', $evento))->assertOk();
+        $this->assertSame(0, Compromiso::count());
+
+        // Si paga el hogar, no hay compromiso (los contactos nos deben)
+        $this->crear();
+        $this->assertSame(0, Compromiso::count());
+    }
+
     public function test_los_centavos_no_se_pierden(): void
     {
         $servicio = app(EventoService::class);
@@ -336,6 +389,65 @@ class EventoTest extends TestCase
         $otro = User::factory()->create(['email_verified_at' => now(), 'onboarding_completed' => true]);
         $otro->givePermissionTo('eventos.view');
         $this->actingAs($otro)->get(route('eventos.show', $evento))->assertNotFound();
+    }
+
+    /** Pedido de Uber Eats: envío y servicio ($2.00) como cargos y $9.55 de promociones repartidas: cuadra en $41.90. */
+    public function test_promocion_repartida_entre_todos_o_a_cada_persona(): void
+    {
+        $cinco = [['quien' => 'miembro:'.$this->user->id], ['quien' => 'nuevo:Ana'], ['quien' => 'nuevo:Beto'], ['quien' => 'nuevo:Xiomara'], ['quien' => 'nuevo:David']];
+        $consumos = [
+            ['descripcion' => 'King fest', 'precio' => '44.80', 'compartido' => true, 'cantidades' => [1, 1, 1, 1, 1]],
+            ['descripcion' => 'Papa twister', 'precio' => '2.15', 'cantidades' => [0, 0, 0, 1, 0]],
+            ['descripcion' => 'Churros', 'precio' => '2.50', 'cantidades' => [1, 0, 0, 0, 0]],
+        ];
+        $evento = $this->crear(['propina_tipo' => 'ninguna', 'cargos_valor' => '2.00', 'promocion_tipo' => 'todos', 'promocion_valor' => '9.55', 'participantes' => $cinco, 'consumos' => $consumos]);
+        $resumen = app(EventoService::class)->resumen($evento);
+        $this->assertSame([49.45, 0.0, 2.0, 9.55, 41.9], [$resumen['subtotal'], $resumen['propina'], $resumen['cargos'], $resumen['promocion'], $resumen['total']]);
+        $this->assertSame([0.4, 0.4, 0.4, 0.4, 0.4], array_values(array_column($resumen['participantes'], 'cargos')));
+        // El mismo porcentaje de descuento para todos: $9.55 / $49.45 = 19.31 %
+        $this->assertSame([
+            'Cargos (envío y servicio): $ 2.00 entre 5 personas = $ 0.40 a cada uno.',
+            'Promoción: $ 9.55 de descuento sobre $ 49.45 de consumo = 19.31 %. A cada uno se le descuenta ese mismo porcentaje de lo que consumió (ej. '.$this->user->name.': $ 11.46 × 19.31 % = $ 2.21).',
+        ], app(EventoService::class)->explicacion($evento, $resumen));
+        // Según lo que consumió cada uno: quien pidió churros o papas recibe un poco más de descuento
+        $this->assertSame([2.21, 1.73, 1.73, 2.15, 1.73], array_values(array_column($resumen['participantes'], 'promocion')));
+        $this->assertSame([9.65, 7.63, 7.63, 9.36, 7.63], array_values($this->totales($evento)));
+        $this->assertSame('41.90', $evento->movimientoTarjeta->monto); // lo que de verdad se pagó
+        $this->get(route('eventos.show', $evento))->assertOk()->assertSee('Promoción')->assertSee('9.55')->assertSee('Cargos')->assertSee('19.31 %');
+        $this->get(route('eventos.imagen', $evento))->assertOk()->assertHeader('Content-Type', 'image/png');
+        $this->get(route('eventos.edit', $evento))->assertOk()->assertSee('Repartida entre todos')->assertSee('promocion_valor\u0022:\u00229.55', false);
+
+        // Solo a algunas personas: lo de cada una
+        $personas = $cinco;
+        $personas[1]['promocion'] = '3.00';
+        $personas[3]['promocion'] = '1.50';
+        $this->putJson(route('eventos.update', $evento), $this->datos(['propina_tipo' => 'ninguna', 'cargos_valor' => '', 'promocion_tipo' => 'personas', 'participantes' => $personas, 'consumos' => $consumos]))->assertOk();
+        $this->assertSame([11.46, 5.96, 8.96, 9.61, 8.96], array_values($this->totales($evento)));
+        $this->assertSame('44.95', $evento->fresh()->movimientoTarjeta->monto);
+
+        // Lo de un festejado ya va con su descuento
+        $personas[2]['es_festejado'] = true;
+        $personas[2]['promocion'] = '0.96';
+        $this->putJson(route('eventos.update', $evento), $this->datos(['propina_tipo' => 'ninguna', 'cargos_valor' => '', 'promocion_tipo' => 'personas', 'participantes' => $personas, 'consumos' => $consumos]))->assertOk();
+        $this->assertSame([13.46, 7.96, 0.0, 11.61, 10.96], array_values($this->totales($evento)));
+
+        // Si no se envía (apps que aún no la conocen), se conserva
+        $this->putJson(route('eventos.update', $evento), $this->datos(['propina_tipo' => 'ninguna', 'participantes' => $cinco, 'consumos' => $consumos]))->assertOk();
+        $this->assertSame(['personas', '3.00'], [$evento->fresh()->promocion_tipo, $evento->fresh()->participantes[1]->promocion]);
+        $this->assertSame(43.99, app(EventoService::class)->resumen($evento->fresh())['total']);
+
+        // No puede ser mayor que la cuenta ni que lo de cada persona
+        $this->putJson(route('eventos.update', $evento), $this->datos(['propina_tipo' => 'ninguna', 'promocion_tipo' => 'todos', 'promocion_valor' => '60.00', 'participantes' => $cinco, 'consumos' => $consumos]))
+            ->assertUnprocessable()->assertJsonValidationErrors('promocion_valor');
+        $personas[1]['promocion'] = '9.00';
+        $this->putJson(route('eventos.update', $evento), $this->datos(['propina_tipo' => 'ninguna', 'cargos_valor' => '', 'promocion_tipo' => 'personas', 'participantes' => $personas, 'consumos' => $consumos]))
+            ->assertUnprocessable()->assertJsonValidationErrors('participantes.1.promocion');
+        $this->postJson(route('eventos.store'), $this->datos(['promocion_tipo' => 'todos']))->assertUnprocessable()->assertJsonValidationErrors('promocion_valor');
+        $this->assertSame(43.99, app(EventoService::class)->resumen($evento->fresh())['total']); // nada cambió
+
+        Sanctum::actingAs($this->user);
+        $this->getJson("/api/eventos/{$evento->id}")->assertOk()->assertJsonPath('data.promocion_tipo', 'personas')
+            ->assertJsonPath('data.promocion', '5.46')->assertJsonPath('data.participantes.1.promocion', '3.00');
     }
 
     public function test_api(): void

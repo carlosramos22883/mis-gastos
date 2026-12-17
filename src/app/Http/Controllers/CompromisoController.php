@@ -59,6 +59,8 @@ class CompromisoController extends Controller
         $pagos = $compromiso->movimientos()->where('tipo', 'egreso')->get()
             ->concat($compromiso->movimientosCuenta()->with('cuenta')->where('tipo', 'egreso')->get())
             ->concat($compromiso->pagosConTarjeta()->with('tarjeta')->get())
+            // Compromiso de un evento: lo que cada miembro del hogar le pagó a quien pagó la cuenta
+            ->concat($compromiso->evento_id ? $compromiso->evento->participantes->map->movimiento()->filter() : [])
             ->sortByDesc(fn ($m) => $m->fecha->toDateString().'-'.$m->created_at)->values();
 
         return view('compromisos.show', compact('compromiso', 'pagos', 'hoy', 'inicio'));

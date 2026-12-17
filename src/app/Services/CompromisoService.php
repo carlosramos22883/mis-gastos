@@ -274,6 +274,7 @@ class CompromisoService
      */
     public function actualizarPago(Compromiso $compromiso, array $data): Compromiso
     {
+        $this->noEsDeEvento($compromiso);
         abort_unless($compromiso->estado === Compromiso::PENDIENTE, 403, 'Solo se pueden editar compromisos pendientes.');
         $pagado = $compromiso->montoPagado();
         if ((float) $data['monto'] < $pagado) {
@@ -332,6 +333,7 @@ class CompromisoService
      */
     public function cancelar(Compromiso $compromiso, bool $serie = false): void
     {
+        $this->noEsDeEvento($compromiso);
         DB::transaction(function () use ($compromiso, $serie) {
             $this->cancelarSiPuede($compromiso);
 
@@ -344,6 +346,14 @@ class CompromisoService
                     ->update(['estado' => Compromiso::CANCELADO]);
             }
         });
+    }
+
+    /** El compromiso de un evento lo mantiene el evento: se cambia o se quita desde allí. */
+    private function noEsDeEvento(Compromiso $compromiso): void
+    {
+        if ($compromiso->evento_id) {
+            throw ValidationException::withMessages(['monto' => "Este compromiso es del evento «{$compromiso->evento?->nombre}»: se modifica desde el evento."]);
+        }
     }
 
     private function cancelarSiPuede(Compromiso $compromiso): void

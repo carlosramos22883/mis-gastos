@@ -23,6 +23,8 @@ class CompromisoResource extends JsonResource
             'user_id' => $this->user_id, // quién lo hizo (miembro del hogar)
             'contacto' => $this->contacto ? ['id' => $this->contacto->id, 'nombre' => $this->contacto->nombreCompleto(), 'foto_url' => $this->contacto->urlFoto(true)] : null,
             'descripcion' => $this->descripcion,
+            // Parte del hogar en un evento que pagó otra persona: no se edita ni se cancela; pagarlo (el total) marca a cada miembro como pagado en el evento
+            'evento_id' => $this->evento_id,
             'comentario' => $this->comentario,
             'monto' => number_format((float) $this->monto, 2, '.', ''),
             'saldo_pendiente' => number_format((float) $this->saldo_pendiente, 2, '.', ''),

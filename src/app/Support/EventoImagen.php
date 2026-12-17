@@ -8,7 +8,7 @@ use Illuminate\Support\Facades\Storage;
 
 /**
  * Imagen PNG de la tabla de un evento (como la hoja de cálculo: personas en las filas, productos en las columnas, y el
- * total, la propina, lo del festejado y lo que paga cada uno), con la foto de la cuenta debajo si la tiene. La genera
+ * total, la propina, los cargos, la promoción (con una nota de cómo se repartieron), lo del festejado y lo que paga cada uno), con la foto de la cuenta debajo si la tiene. La genera
  * el servidor: web, Android e iOS comparten la misma imagen.
  */
 class EventoImagen
@@ -51,7 +51,14 @@ class EventoImagen
         $columnas[] = ['titulo' => 'Total', 'ancho' => 130, 'celda' => fn ($p) => [$dinero($r($p)['consumo']), 'texto', false], 'pie' => $dinero($resumen['subtotal'])];
         if ($hayPropina) {
             $columnas[] = ['titulo' => 'Propina', 'ancho' => 120, 'celda' => fn ($p) => [$dinero($r($p)['propina']), 'texto', false], 'pie' => $dinero($resumen['propina'])];
-            $columnas[] = ['titulo' => 'Con propina', 'ancho' => 150, 'celda' => fn ($p) => [$dinero($r($p)['consumo'] + $r($p)['propina']), 'texto', false], 'pie' => $dinero($resumen['total'])];
+            $columnas[] = ['titulo' => 'Con propina', 'ancho' => 150, 'celda' => fn ($p) => [$dinero($r($p)['consumo'] + $r($p)['propina']), 'texto', false], 'pie' => $dinero($resumen['subtotal'] + $resumen['propina'])];
+        }
+        if ($resumen['cargos'] > 0) {
+            $columnas[] = ['titulo' => 'Cargos', 'ancho' => 120, 'celda' => fn ($p) => [$dinero($r($p)['cargos']), 'texto', false], 'pie' => $dinero($resumen['cargos'])];
+        }
+        if ($resumen['promocion'] > 0) {
+            $columnas[] = ['titulo' => 'Promoción', 'ancho' => 150, 'celda' => fn ($p) => $r($p)['promocion'] > 0 ? ['− '.$dinero($r($p)['promocion']), 'verde', false] : ['', 'texto', false],
+                'pie' => '− '.$dinero($resumen['promocion'])];
         }
         if ($hayFestejo) {
             $columnas[] = ['titulo' => 'Cumpleañero', 'ancho' => 175, 'celda' => fn ($p) => $p->es_festejado ? ['', 'texto', false] : [$dinero($r($p)['festejo']), 'texto', false],
@@ -68,6 +75,13 @@ class EventoImagen
         $altoTitulos = min(300, max(110, 30 + max(array_map(fn ($c) => empty($c['vertical']) ? 0 : $this->anchoTexto($c['titulo'], 19), $columnas) ?: [0])));
         $filas = $evento->participantes->count();
 
+        // Cómo se repartieron los cargos y la promoción, en líneas que caben en el ancho de la imagen
+        $lineas = [];
+        foreach (app(EventoService::class)->explicacion($evento, $resumen, $simbolo) as $nota) {
+            array_push($lineas, ...$this->partir($nota, 20, $ancho - 2 * self::MARGEN));
+        }
+        $altoNotas = $lineas ? 30 + count($lineas) * 32 : 0;
+
         // La foto de la cuenta, escalada al ancho de la imagen
         $foto = null;
         if ($evento->foto && Storage::disk(EventoService::DISCO)->exists($evento->foto)) {
@@ -81,7 +95,7 @@ class EventoImagen
             $altoFoto = 1400;
         }
 
-        $alto = 170 + 20 + $altoTitulos + ($filas + 1) * self::FILA + 40 + ($foto ? 60 + $altoFoto + 30 : 0);
+        $alto = 170 + 20 + $altoTitulos + ($filas + 1) * self::FILA + 40 + $altoNotas + ($foto ? 60 + $altoFoto + 30 : 0);
         $this->img = imagecreatetruecolor($ancho, $alto);
         foreach (['fondo' => '#F3F4F6', 'blanco' => '#FFFFFF', 'primario' => '#0A0A5E', 'texto' => '#111827', 'gris' => '#6B7280',
             'linea' => '#E5E7EB', 'cebra' => '#EEF2FF', 'verde' => '#047857', 'ambar' => '#B45309', 'pie' => '#E0E7FF'] as $nombre => $hex) {
@@ -137,6 +151,11 @@ class EventoImagen
             $x += $c['ancho'];
         }
 
+        foreach ($lineas as $i => $linea) {
+            $this->texto($linea, 20, self::MARGEN, $y + self::FILA + 50 + $i * 32, 'gris');
+        }
+        $y += $altoNotas;
+
         if ($foto) {
             $y += self::FILA + 40 + 20;
             $this->texto('Foto de la cuenta', 22, self::MARGEN, $y, 'gris', true);
@@ -169,6 +188,24 @@ class EventoImagen
         $caja = imagettfbbox($tam * 0.75, 0, $this->fuente($negrita), $texto);
 
         return $caja ? $caja[2] - $caja[0] : 0;
+    }
+
+    /** @return list<string> el texto partido en líneas de $maximo píxeles como mucho */
+    private function partir(string $texto, int $tam, int $maximo): array
+    {
+        $lineas = [];
+        $actual = '';
+        foreach (explode(' ', $texto) as $palabra) {
+            $prueba = $actual === '' ? $palabra : $actual.' '.$palabra;
+            if ($actual !== '' && $this->anchoTexto($prueba, $tam) > $maximo) {
+                $lineas[] = $actual;
+                $actual = $palabra;
+            } else {
+                $actual = $prueba;
+            }
+        }
+
+        return $actual === '' ? $lineas : [...$lineas, $actual];
     }
 
     /** Corta el texto con "…" para que quepa en $maximo píxeles. */

@@ -1068,6 +1068,24 @@ window.compartirImagen = async function (url, archivo, titulo) {
     }
 };
 
+/**
+ * Copia la imagen de un evento al portapapeles como una sola imagen PNG (para pegarla en WhatsApp). "Copiar" desde
+ * el menú de compartir del sistema guarda la imagen y además el archivo, y WhatsApp pega las dos.
+ */
+window.copiarImagen = async function (url) {
+    try {
+        // La promesa va directo al ClipboardItem: Safari exige que el portapapeles se pida en el mismo clic
+        const png = fetch(url, { headers: { 'X-Requested-With': 'XMLHttpRequest' } }).then((r) => {
+            if (!r.ok) throw new Error('imagen');
+            return r.blob();
+        }).then((blob) => new Blob([blob], { type: 'image/png' }));
+        await navigator.clipboard.write([new ClipboardItem({ 'image/png': png })]);
+        Swal.fire({ toast: true, position: 'top-end', icon: 'success', title: 'Imagen copiada', text: 'Ya puedes pegarla en WhatsApp.', timer: 2500, showConfirmButton: false });
+    } catch (error) {
+        showAlert('error', 'No se pudo copiar', 'Tu navegador no permite copiar imágenes: usa «Compartir imagen».');
+    }
+};
+
 document.addEventListener('alpine:init', () => {
     // Como la hoja de cálculo: personas en las filas, productos (con precio) en las columnas y en cada celda cuántos pidió
     Alpine.data('eventoForm', (inicial) => ({
@@ -1076,11 +1094,14 @@ document.addEventListener('alpine:init', () => {
         pagador: inicial.pagador,
         propinaTipo: inicial.propina_tipo,
         propinaValor: inicial.propina_valor,
+        cargosValor: inicial.cargos_valor,
+        promocionTipo: inicial.promocion_tipo,
+        promocionValor: inicial.promocion_valor,
         opciones: inicial.opciones,
         siguiente: 1000,
 
         agregarParticipante() {
-            this.participantes.push({ uid: this.siguiente++, quien: '', nuevo: '', es_festejado: false });
+            this.participantes.push({ uid: this.siguiente++, quien: '', nuevo: '', es_festejado: false, promocion: '' });
         },
         quitarParticipante(uid) {
             this.participantes = this.participantes.filter((p) => p.uid !== uid);
@@ -1102,6 +1123,8 @@ document.addEventListener('alpine:init', () => {
         },
         get hayFestejados() { return this.participantes.some((p) => p.es_festejado); },
         get hayPropina() { return this.propinaTipo !== 'ninguna'; },
+        get hayPromocion() { return this.promocionTipo !== 'ninguna'; },
+        get hayCargos() { return this.centavos(this.cargosValor) > 0; },
         centavos(texto) { return Math.round((Number(String(texto ?? '').replace(/,/g, '')) || 0) * 100); },
         cantidad(c, uid) { return Math.max(0, parseInt(c.cant[uid], 10) || 0); },
         totalProducto(c) {
@@ -1116,7 +1139,7 @@ document.addEventListener('alpine:init', () => {
             return Object.fromEntries(Object.entries(pesos).map(([u, n]) => [u, n * precio]));
         },
 
-        /** { subtotal, propina, total, por: { uid: { consumo, propina, festejo, total } } } en dólares (igual que EventoService::calcular). */
+        /** { subtotal, propina, cargos, promocion, total, por: { uid: { consumo, propina, cargos, promocion, festejo, total } } } en dólares (igual que EventoService::calcular). */
         get calculo() {
             const uids = this.participantes.map((p) => p.uid);
             const consumo = Object.fromEntries(uids.map((u) => [u, 0]));
@@ -1132,17 +1155,26 @@ document.addEventListener('alpine:init', () => {
                 exactas = Object.fromEntries(uids.map((u) => [u, propina / n]));
             }
             const propinas = window.repartirCentavos(propina, { ...exactas });
+            // Cargos (envío, servicio): en partes iguales
+            const cargo = this.centavos(this.cargosValor);
+            const cargos = { ...Object.fromEntries(uids.map((u) => [u, 0])), ...(uids.length ? window.repartirCentavos(cargo, Object.fromEntries(uids.map((u) => [u, 1]))) : {}) };
+            // Promoción: repartida entre todos según su consumo, o la de cada persona
+            let promos = Object.fromEntries(uids.map((u) => [u, 0]));
+            if (this.promocionTipo === 'todos' && uids.length) promos = { ...promos, ...window.repartirCentavos(this.centavos(this.promocionValor), { ...consumo }) };
+            else if (this.promocionTipo === 'personas') promos = Object.fromEntries(this.participantes.map((p) => [p.uid, this.centavos(p.promocion)]));
+            const promocion = uids.reduce((s, u) => s + (promos[u] || 0), 0);
             const festejados = this.participantes.filter((p) => p.es_festejado).map((p) => p.uid);
             const pagan = uids.filter((u) => !festejados.includes(u));
-            const festejo = festejados.reduce((s, u) => s + consumo[u] + (propinas[u] || 0), 0);
+            const festejo = festejados.reduce((s, u) => s + consumo[u] + (propinas[u] || 0) + cargos[u] - (promos[u] || 0), 0);
             const exceso = Object.fromEntries(uids.map((u) => [u, (propinas[u] || 0) - exactas[u]]));
             const aportes = pagan.length ? window.repartirCentavos(festejo, Object.fromEntries(pagan.map((u) => [u, 1])), exceso) : {};
             const por = {};
             uids.forEach((u) => {
                 const f = festejados.includes(u);
-                por[u] = { consumo: consumo[u] / 100, propina: (propinas[u] || 0) / 100, festejo: (aportes[u] || 0) / 100, total: f ? 0 : (consumo[u] + (propinas[u] || 0) + (aportes[u] || 0)) / 100 };
+                por[u] = { consumo: consumo[u] / 100, propina: (propinas[u] || 0) / 100, cargos: cargos[u] / 100, promocion: (promos[u] || 0) / 100, festejo: (aportes[u] || 0) / 100,
+                    total: f ? 0 : (consumo[u] + (propinas[u] || 0) + cargos[u] - (promos[u] || 0) + (aportes[u] || 0)) / 100 };
             });
-            return { subtotal: subtotal / 100, propina: propina / 100, total: (subtotal + propina) / 100, festejo: festejo / 100, por };
+            return { subtotal: subtotal / 100, propina: propina / 100, cargos: cargo / 100, promocion: promocion / 100, total: (subtotal + propina + cargo - promocion) / 100, festejo: festejo / 100, por };
         },
         dinero(v) { return `${inicial.simbolo} ${Number(v).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`; },
     }));

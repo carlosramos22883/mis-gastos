@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Models\Compromiso;
 use App\Models\Evento;
 use App\Models\EventoParticipante;
 use App\Models\MovimientoCuenta;
@@ -23,7 +24,8 @@ use Illuminate\Validation\ValidationException;
  *  - Como una tabla: cada participante pidió cierta cantidad de cada producto (cantidad × precio). Un producto
  *    compartido (ej. una bandeja para todos) vale su precio completo, dividido según las porciones de cada uno. La propina es un
  *    porcentaje del consumo de cada uno o un monto fijo dividido entre todos. Lo de los festejados (consumo + propina)
- *    se reparte en partes iguales entre los que no lo son. Todo en centavos: la suma de las partes es exactamente el total.
+ *    se reparte en partes iguales entre los que no lo son. Los cargos (envío, servicio) se dividen en partes iguales. La promoción (descuento) se resta: un monto repartido entre todos
+ *    según lo que consumió cada uno, o el de cada persona. Todo en centavos: la suma de las partes es exactamente el total.
  *  - Si pagó un miembro del hogar: el pago es un solo movimiento (efectivo, cuenta o tarjeta, o solo anotado) por el
  *    total, y la parte de cada contacto es una deuda ("Nos deben") que se cobra desde el evento (el ingreso se registra
  *    solo). Si pagó otra persona: solo se marca quién ya le pagó; un miembro del hogar puede registrar su egreso.
@@ -46,8 +48,8 @@ class EventoService
     /**
      * Lo que le toca a cada participante.
      *
-     * @return array{subtotal: float, propina: float, total: float, participantes: array<int, array{consumo: float, propina: float, festejo: float, total: float, detalle: list<array{descripcion: string, cantidad: int, precio: float, monto: float, compartido: bool}>}>, celdas: array<int, array<int, float>>}
-     *                                                                                                                                                                                                                                                                                                              celdas: [id del consumo => [id del participante => monto]]
+     * @return array{subtotal: float, propina: float, cargos: float, promocion: float, total: float, participantes: array<int, array{consumo: float, propina: float, cargos: float, promocion: float, festejo: float, total: float, detalle: list<array{descripcion: string, cantidad: int, precio: float, monto: float, compartido: bool}>}>, celdas: array<int, array<int, float>>}
+     *                                                                                                                                                                                                                                                                                                                                                                                celdas: [id del consumo => [id del participante => monto]]
      */
     public function calcular(Evento $evento): array
     {
@@ -81,11 +83,25 @@ class EventoService
         };
         $propinas = $ids ? $this->repartir($propina, $exactoPropina) : [];
 
-        // Lo de los festejados (consumo + propina) se reparte en partes iguales entre los demás; el centavo que sobra
-        // va a quien menos recibió de más al redondear la propina
+        // Cargos (envío, servicio): un monto dividido en partes iguales entre todos
+        $cargo = (int) round((float) $evento->cargos_valor * 100);
+        $cargos = ($ids ? $this->repartir($cargo, array_fill_keys($ids, 1)) : []) + array_fill_keys($ids, 0);
+
+        // Promoción (descuento): un monto repartido entre todos según lo que consumió cada uno (el mismo porcentaje
+        // de descuento para todos), o lo de cada persona
+        $promociones = match ($evento->promocion_tipo) {
+            'todos' => $ids ? $this->repartir((int) round((float) $evento->promocion_valor * 100), $consumo) : [],
+            'personas' => $evento->participantes->mapWithKeys(fn ($p) => [$p->id => (int) round((float) $p->promocion * 100)])->all(),
+            default => [],
+        };
+        $promociones += array_fill_keys($ids, 0);
+        $promocion = array_sum($promociones);
+
+        // Lo de los festejados (consumo + propina + cargos − promoción) se reparte en partes iguales entre los demás; el centavo
+        // que sobra va a quien menos recibió de más al redondear la propina
         $festejados = $evento->participantes->where('es_festejado', true)->pluck('id')->all();
         $pagan = array_values(array_diff($ids, $festejados));
-        $festejo = array_sum(array_map(fn ($id) => $consumo[$id] + $propinas[$id], $festejados));
+        $festejo = array_sum(array_map(fn ($id) => $consumo[$id] + $propinas[$id] + $cargos[$id] - $promociones[$id], $festejados));
         $exceso = array_map(fn ($id) => $propinas[$id] - $exactoPropina[$id], $ids_);
         $aportes = $pagan ? $this->repartir($festejo, array_fill_keys($pagan, 1), $exceso) : [];
 
@@ -96,13 +112,49 @@ class EventoService
             $participantes[$id] = [
                 'consumo' => $dolares($consumo[$id]),
                 'propina' => $dolares($propinas[$id]),
+                'cargos' => $dolares($cargos[$id]),
+                'promocion' => $dolares($promociones[$id]),
                 'festejo' => $dolares($aportes[$id] ?? 0),
-                'total' => $esFestejado ? 0.0 : $dolares($consumo[$id] + $propinas[$id] + ($aportes[$id] ?? 0)),
+                'total' => $esFestejado ? 0.0 : $dolares($consumo[$id] + $propinas[$id] + $cargos[$id] - $promociones[$id] + ($aportes[$id] ?? 0)),
                 'detalle' => $detalle[$id],
             ];
         }
 
-        return ['subtotal' => $dolares($subtotal), 'propina' => $dolares($propina), 'total' => $dolares($subtotal + $propina), 'participantes' => $participantes, 'celdas' => $celdas];
+        return ['subtotal' => $dolares($subtotal), 'propina' => $dolares($propina), 'cargos' => $dolares($cargo), 'promocion' => $dolares($promocion), 'total' => $dolares($subtotal + $propina + $cargo - $promocion), 'participantes' => $participantes, 'celdas' => $celdas];
+    }
+
+    /**
+     * Cómo se repartieron los cargos y la promoción, en palabras (debajo de la tabla y en la imagen para compartir).
+     *
+     * @param  array  $calculo  calcular() o resumen()
+     * @return list<string>
+     */
+    public function explicacion(Evento $evento, array $calculo, string $simbolo = '$'): array
+    {
+        $dinero = fn (float $v) => $simbolo.' '.number_format($v, 2);
+        $por = collect($calculo['participantes']);
+        $notas = [];
+        if ($calculo['cargos'] > 0) {
+            $n = $por->count();
+            $iguales = $por->pluck('cargos')->unique()->count() === 1;
+            $notas[] = 'Cargos (envío y servicio): '.$dinero($calculo['cargos']).' entre '.$n.' '.($n === 1 ? 'persona' : 'personas').' = '
+                .$dinero(floor($calculo['cargos'] * 100 / $n) / 100).($iguales ? '' : ' (o un centavo más)').' a cada uno.';
+        }
+        if ($calculo['promocion'] > 0 && $evento->promocion_tipo === 'todos' && $calculo['subtotal'] > 0) {
+            $porcentaje = $calculo['promocion'] / $calculo['subtotal'] * 100;
+            $nota = 'Promoción: '.$dinero($calculo['promocion']).' de descuento sobre '.$dinero($calculo['subtotal']).' de consumo = '
+                .number_format($porcentaje, 2).' %. A cada uno se le descuenta ese mismo porcentaje de lo que consumió';
+            $ejemplo = $evento->participantes->first(fn ($p) => $calculo['participantes'][$p->id]['promocion'] > 0);
+            if ($ejemplo) {
+                $r = $calculo['participantes'][$ejemplo->id];
+                $nota .= ' (ej. '.$ejemplo->nombre().': '.$dinero($r['consumo']).' × '.number_format($porcentaje, 2).' % = '.$dinero($r['promocion']).')';
+            }
+            $notas[] = $nota.'.';
+        } elseif ($calculo['promocion'] > 0) {
+            $notas[] = 'Promoción: '.$dinero($calculo['promocion']).' de descuento, aplicado solo a algunas personas (columna Promoción).';
+        }
+
+        return $notas;
     }
 
     /**
@@ -150,6 +202,12 @@ class EventoService
                 'nombre' => $data['nombre'], 'fecha' => $data['fecha'], 'lugar' => $data['lugar'] ?? null, 'comentario' => $data['comentario'] ?? null,
                 'propina_tipo' => $data['propina_tipo'], 'propina_valor' => $data['propina_tipo'] === 'ninguna' ? 0 : ($data['propina_valor'] ?? 0),
             ];
+            if (array_key_exists('cargos_valor', $data)) {
+                $base['cargos_valor'] = $data['cargos_valor'] ?: 0;
+            }
+            if (array_key_exists('promocion_tipo', $data)) { // las apps que aún no la conocen no la envían: se conserva
+                $base += ['promocion_tipo' => $data['promocion_tipo'], 'promocion_valor' => $data['promocion_tipo'] === 'todos' ? ($data['promocion_valor'] ?? 0) : 0];
+            }
             if ($evento) {
                 $evento = Evento::whereKey($evento->id)->lockForUpdate()->firstOrFail();
                 $evento->update($base);
@@ -167,7 +225,9 @@ class EventoService
 
             $evento->unsetRelation('participantes')->unsetRelation('consumos');
             $calculo = $this->calcular($evento);
+            $this->revisarPromocion($evento, $calculo);
             $this->sincronizarDeudas($evento, $calculo);
+            $this->sincronizarCompromiso($evento, $calculo);
             // Si el hogar paga, el pago (sin lo ya cobrado a los contactos) se revisa contra el presupuesto de su categoría
             $paga = $evento->pagoElHogar() && $calculo['total'] > 0 && ($data['origen'] ?? 'ninguno') !== 'ninguno';
             $cobrado = (float) $evento->participantes()->with('deuda')->get()->sum(fn ($p) => $p->deuda?->pagado() ?? 0);
@@ -207,6 +267,7 @@ class EventoService
             }
             $this->quitarMovimiento($evento);
             $this->quitarFoto($evento);
+            Compromiso::where('evento_id', $evento->id)->delete();
             $evento->delete();
         });
     }
@@ -275,6 +336,7 @@ class EventoService
             if ($plan !== null && ($movimiento = $participante->fresh()->movimiento())) {
                 $this->traspasos->aplicar($movimiento, $plan);
             }
+            $this->sincronizarCompromiso($evento->fresh());
         });
     }
 
@@ -283,6 +345,7 @@ class EventoService
         DB::transaction(function () use ($participante) {
             $this->quitarMovimiento($participante);
             $participante->update(['fecha_pago' => null]);
+            $this->sincronizarCompromiso($participante->evento()->firstOrFail());
         });
     }
 
@@ -354,7 +417,8 @@ class EventoService
             }
             $vistos[$quien] = true;
 
-            $datos = $clave + ['orden' => $i, 'es_festejado' => ! empty($fila['es_festejado']), 'es_pagador' => $i === $pagador];
+            $datos = $clave + ['orden' => $i, 'es_festejado' => ! empty($fila['es_festejado']), 'es_pagador' => $i === $pagador]
+                + (array_key_exists('promocion', $fila) ? ['promocion' => $fila['promocion'] ?: 0] : []);
             $p = $existentes->pull($quien);
             $p ? $p->update($datos) : $p = $evento->participantes()->create($datos);
             $resultado[] = $p;
@@ -378,6 +442,22 @@ class EventoService
         }
 
         return $resultado;
+    }
+
+    /** La promoción no puede ser mayor que la cuenta, ni la de una persona mayor que lo suyo (consumo + propina + cargos). */
+    private function revisarPromocion(Evento $evento, array $calculo): void
+    {
+        $cuenta = round($calculo['subtotal'] + $calculo['propina'] + $calculo['cargos'], 2);
+        if ($calculo['promocion'] > $cuenta) {
+            throw ValidationException::withMessages(['promocion_valor' => 'La promoción no puede ser mayor que la cuenta ($ '.number_format($cuenta, 2).').']);
+        }
+        foreach ($evento->participantes as $p) {
+            $r = $calculo['participantes'][$p->id];
+            $suyo = round($r['consumo'] + $r['propina'] + $r['cargos'], 2);
+            if ($r['promocion'] > $suyo) {
+                throw ValidationException::withMessages(["participantes.{$p->orden}.promocion" => "La promoción de {$p->nombre()} no puede ser mayor que lo suyo (\$ ".number_format($suyo, 2).').']);
+            }
+        }
     }
 
     private function tieneCobros(Evento $evento): bool
@@ -418,6 +498,66 @@ class EventoService
                 $deuda->delete();
             }
         }
+    }
+
+    /**
+     * Si pagó alguien de fuera del hogar, lo que les toca a los miembros del hogar es un compromiso: su parte a quien
+     * pagó (lo de los demás no es asunto del hogar). Pendiente = lo de los miembros que aún no le pagan; cuando todos
+     * pagaron queda pagado. Si pagó el hogar (o no le toca nada al hogar), no hay compromiso.
+     */
+    private function sincronizarCompromiso(Evento $evento, ?array $calculo = null): void
+    {
+        $evento->load('participantes.user', 'participantes.contacto');
+        $calculo ??= $this->calcular($evento);
+        $compromiso = Compromiso::where('evento_id', $evento->id)->lockForUpdate()->first();
+        $pagador = $evento->pagador();
+        $miembros = $evento->participantes->filter(fn (EventoParticipante $p) => $p->user_id && ! $p->es_pagador && $calculo['participantes'][$p->id]['total'] > 0);
+        $monto = round($miembros->sum(fn ($p) => $calculo['participantes'][$p->id]['total']), 2);
+
+        if ($evento->pagoElHogar() || ! $pagador || $monto <= 0) {
+            $compromiso?->delete();
+
+            return;
+        }
+        $pendiente = round($miembros->whereNull('fecha_pago')->sum(fn ($p) => $calculo['participantes'][$p->id]['total']), 2);
+        $usuario = User::find($evento->user_id) ?? $miembros->first()->user;
+        $categoria = $miembros->map(fn ($p) => $p->movimiento()?->categoria_personal_id)->filter()->first();
+        $datos = [
+            'descripcion' => "{$evento->nombre}: ".($miembros->count() === 1 ? 'mi parte' : 'nuestra parte')." a {$pagador->nombre()}",
+            'monto' => $monto, 'saldo_pendiente' => $pendiente, 'estado' => $pendiente > 0 ? Compromiso::PENDIENTE : Compromiso::PAGADO,
+            'fecha_esperada' => $evento->fecha->toDateString(), 'contacto_id' => $pagador->contacto_id,
+            'categoria_personal_id' => $categoria ?? $compromiso?->categoria_personal_id ?? $evento->categoria_personal_id,
+        ];
+        if ($compromiso) {
+            $compromiso->update($datos);
+        } else {
+            $usuario->compromisos()->create($datos + [
+                'user_id' => $usuario->id, 'evento_id' => $evento->id, 'medio_pago' => 'por_definir',
+                'ciclo_inicio' => app(CicloEfectivoService::class)->cycleFor($usuario, $evento->fecha)[0],
+            ]);
+        }
+    }
+
+    /**
+     * Pagar desde Compromisos la parte del hogar en un evento: se marca como pagado a cada miembro que aún no le paga a
+     * quien pagó la cuenta (un movimiento por cada uno, como al marcarlo desde el evento). Se paga el total pendiente.
+     *
+     * @param  array{origen: string, monto: numeric, fecha: string, categoria_personal_id?: ?int, confirmar?: bool}  $data
+     */
+    public function pagarParteDelHogar(User $user, Compromiso $compromiso, array $data): void
+    {
+        $evento = $compromiso->evento()->firstOrFail();
+        $calculo = $this->calcular($evento);
+        $pendientes = $evento->participantes->filter(fn (EventoParticipante $p) => $p->user_id && ! $p->es_pagador && ! $p->fecha_pago && $calculo['participantes'][$p->id]['total'] > 0);
+        $total = round($pendientes->sum(fn ($p) => $calculo['participantes'][$p->id]['total']), 2);
+        if ($pendientes->isEmpty() || round((float) $data['monto'], 2) !== $total) {
+            throw ValidationException::withMessages(['monto' => 'Este compromiso es del evento «'.$evento->nombre.'»: paga el total pendiente ($ '.number_format($total, 2).') o marca a cada persona desde el evento.']);
+        }
+        DB::transaction(function () use ($user, $pendientes, $data) {
+            foreach ($pendientes as $p) {
+                $this->marcarPagado($user, $p, ['fecha' => $data['fecha'], 'origen' => $data['origen'], 'categoria_personal_id' => $data['categoria_personal_id'] ?? null, 'confirmar' => ! empty($data['confirmar'])]);
+            }
+        });
     }
 
     /** El pago de la cuenta: un solo movimiento por el total, desde donde pagó el hogar (o nada si pagó otra persona). */

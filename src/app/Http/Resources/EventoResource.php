@@ -34,6 +34,9 @@ class EventoResource extends JsonResource
             'comentario' => $this->comentario,
             'propina_tipo' => $this->propina_tipo,
             'propina_valor' => $dinero($this->propina_valor),
+            'cargos_valor' => $dinero($this->cargos_valor), // envío, servicio: divididos en partes iguales
+            'promocion_tipo' => $this->promocion_tipo, // ninguna | todos (promocion_valor según el consumo de cada uno) | personas (la de cada participante)
+            'promocion_valor' => $dinero($this->promocion_valor),
             'origen' => $this->origen, // efectivo | cuenta | tarjeta | ninguno | null (pagó otra persona)
             // Valor para el selector "pagado desde" al editar: "efectivo" | "cuenta:{id}" | "tarjeta:{id}" | "ninguno"
             'origen_valor' => match (true) {
@@ -49,6 +52,8 @@ class EventoResource extends JsonResource
             'pago_el_hogar' => $resumen['pago_el_hogar'],
             'subtotal' => $dinero($resumen['subtotal']),
             'propina' => $dinero($resumen['propina']),
+            'cargos' => $dinero($resumen['cargos']),
+            'promocion' => $dinero($resumen['promocion']),
             'total' => $dinero($resumen['total']),
             'por_cobrar' => $dinero($resumen['por_cobrar']),
             'participantes' => $this->participantes->map(function ($p) use ($resumen, $dinero) {
@@ -64,6 +69,8 @@ class EventoResource extends JsonResource
                     'es_pagador' => $p->es_pagador,
                     'consumo' => $dinero($r['consumo']),
                     'propina' => $dinero($r['propina']),
+                    'cargos' => $dinero($r['cargos']),
+                    'promocion' => $dinero($r['promocion']), // lo que se le descuenta
                     'festejo' => $dinero($r['festejo']),
                     'total' => $dinero($r['total']),
                     'pagado' => $dinero($r['pagado']),

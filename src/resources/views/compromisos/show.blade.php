@@ -29,6 +29,12 @@
             </div>
         </div>
 
+        @if ($compromiso->evento)
+            <p class="rounded-lg bg-primary-50 px-4 py-3 text-sm text-primary-700 dark:bg-gray-700 dark:text-primary-300">
+                Es tu parte (la de tu hogar) en el evento <a href="{{ route('eventos.show', $compromiso->evento) }}" class="font-semibold underline">{{ $compromiso->evento->nombre }}</a>, que pagó {{ $compromiso->contacto?->nombreCompleto() ?? 'otra persona' }}. Se actualiza solo al marcar en el evento quién ya le pagó; al pagarlo aquí, cada miembro queda pagado en el evento.
+            </p>
+        @endif
+
         @if ($compromiso->comentario)
             <p class="rounded-lg bg-white p-4 text-sm text-gray-700 shadow dark:bg-gray-800 dark:text-gray-300">{{ $compromiso->comentario }}</p>
         @endif

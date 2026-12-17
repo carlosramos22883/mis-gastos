@@ -14,7 +14,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
  * Un pago concreto por realizar. Puede ser de una sola vez o una cuota generada
  * por un CompromisoRecurrente.
  */
-#[Fillable(['user_id', 'contacto_id', 'compromiso_recurrente_id', 'categoria_personal_id', 'tarjeta_credito_id', 'estado_cuenta_tarjeta_id', 'descripcion', 'comentario', 'monto', 'saldo_pendiente', 'fecha_esperada', 'ciclo_inicio', 'numero_cuota', 'total_cuotas', 'medio_pago', 'es_presupuesto', 'estado'])]
+#[Fillable(['user_id', 'contacto_id', 'evento_id', 'compromiso_recurrente_id', 'categoria_personal_id', 'tarjeta_credito_id', 'estado_cuenta_tarjeta_id', 'descripcion', 'comentario', 'monto', 'saldo_pendiente', 'fecha_esperada', 'ciclo_inicio', 'numero_cuota', 'total_cuotas', 'medio_pago', 'es_presupuesto', 'estado'])]
 class Compromiso extends Model
 {
     use PerteneceAHogar;
@@ -147,6 +147,12 @@ class Compromiso extends Model
     }
 
     /** Con quién (persona, tienda, empresa…). */
+    /** El evento que lo creó (pagó alguien de fuera del hogar: esta es la parte del hogar). Se modifica desde el evento. */
+    public function evento(): BelongsTo
+    {
+        return $this->belongsTo(Evento::class);
+    }
+
     public function contacto(): BelongsTo
     {
         return $this->belongsTo(Contacto::class);

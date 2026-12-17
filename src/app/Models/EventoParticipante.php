@@ -12,14 +12,14 @@ use Illuminate\Database\Eloquent\Relations\BelongsToMany;
  * Si pagó el hogar, lo de un contacto es una deuda (deuda_id). Si pagó otra persona, fecha_pago marca que ya se le pagó
  * (y un miembro del hogar guarda el movimiento con que lo hizo).
  */
-#[Fillable(['user_id', 'contacto_id', 'orden', 'es_festejado', 'es_pagador', 'deuda_id', 'fecha_pago', 'movimiento_efectivo_id', 'movimiento_cuenta_id', 'movimiento_tarjeta_id'])]
+#[Fillable(['user_id', 'contacto_id', 'orden', 'es_festejado', 'es_pagador', 'promocion', 'deuda_id', 'fecha_pago', 'movimiento_efectivo_id', 'movimiento_cuenta_id', 'movimiento_tarjeta_id'])]
 class EventoParticipante extends Model
 {
     protected $table = 'evento_participantes';
 
     protected function casts(): array
     {
-        return ['es_festejado' => 'boolean', 'es_pagador' => 'boolean', 'fecha_pago' => 'date'];
+        return ['es_festejado' => 'boolean', 'es_pagador' => 'boolean', 'promocion' => 'decimal:2', 'fecha_pago' => 'date'];
     }
 
     public function evento(): BelongsTo
