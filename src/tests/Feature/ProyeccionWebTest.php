@@ -110,5 +110,15 @@ class ProyeccionWebTest extends TestCase
         $this->putJson(route('api.proyecciones.update', $id), ['nombre' => 'Vender el carro', 'modo_tarjetas' => 'rotar', 'sobrante' => 'ahorrar', 'palancas' => []])
             ->assertOk()->assertJsonPath('data.datos.modo_tarjetas', 'rotar');
         $this->deleteJson(route('api.proyecciones.destroy', $id))->assertNoContent();
+
+        // Como lo mandan las apps (Gson / JSONEncoder): números con decimales, listas vacías y sin los campos nulos
+        $id = $this->postJson(route('api.proyecciones.store'), ['nombre' => 'Préstamo', 'modo_tarjetas' => 'intereses', 'sobrante' => 'abonar', 'orden' => 'mas_cara', 'prioridad' => [],
+            'palancas' => [['tipo' => 'prestamo', 'mes' => '2026-12', 'monto' => 1500.0, 'tasa' => 18.5, 'plazo' => 24, 'destino' => [$tarjeta]],
+                ['tipo' => 'unico', 'mes' => '2027-01', 'monto' => -150.0, 'descripcion' => 'Renta']]])
+            ->assertCreated()->assertJsonPath('data.datos.palancas.0.plazo', 24)->assertJsonPath('data.datos.prioridad', [])->json('data.id');
+        // El listado trae los datos para editarlo
+        $this->getJson(route('api.proyecciones.index'))->assertOk()->assertJsonPath('data.escenarios.0.datos.palancas.1.monto', -150);
+        $this->putJson(route('api.proyecciones.update', $id), ['nombre' => 'Préstamo', 'modo_tarjetas' => 'intereses', 'sobrante' => 'abonar', 'orden' => 'personalizado', 'prioridad' => [], 'palancas' => []])
+            ->assertUnprocessable()->assertJsonValidationErrors('prioridad');
     }
 }
