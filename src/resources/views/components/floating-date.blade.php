@@ -27,7 +27,7 @@
 
     <input id="{{ $id }}" name="{{ $id }}"
         @if ($dynamicName) x-bind:name="{{ $dynamicName }}" @endif type="date"
-        value="{{ $isoValue }}" min="{{ $min?->format('Y-m-d') }}" max="{{ ($max ?? now())->format('Y-m-d') }}"
+        value="{{ $isoValue }}" min="{{ $min?->format('Y-m-d') }}" max="{{ ($max ?? now(auth()->user()?->zona_horaria))->format('Y-m-d') }}"
         class="absolute right-3 top-[9px] h-6 w-6 cursor-pointer opacity-0" data-date-picker
         onchange="syncDateInput(this)" tabindex="-1">
 

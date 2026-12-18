@@ -35,7 +35,7 @@ trait ArmaReportes
     protected function textoPeriodo(array $periodo, string $reporte): string
     {
         if ($reporte === 'prestamos') {
-            return 'Al '.now()->format('d/m/Y');
+            return 'Al '.now(request()->user()?->zona_horaria)->format('d/m/Y');
         }
         $rango = 'del '.$periodo['desde']->format('d/m/Y').' al '.$periodo['hasta']->format('d/m/Y');
 

@@ -72,7 +72,7 @@
 <body>
     <div class="header">
         <h1>{{ $title }}</h1>
-        <p>Generado el: {{ now()->format('d/m/Y H:i:s') }}</p>
+        <p>Generado el: {{ now(auth()->user()?->zona_horaria)->format('d/m/Y H:i:s') }}</p>
     </div>
 
     <table>
